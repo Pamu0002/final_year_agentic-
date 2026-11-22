@@ -18,6 +18,7 @@
     "seed": "tsx prisma/seed/index.ts",
     "seed:postgres": "tsx prisma/seed/postgres-only.ts",
     "seed:admin": "tsx prisma/seed/seed-admin.ts",
+    "seed:customer": "tsx prisma/seed/seed-customer.ts",
     "seed:restaurant-admin": "tsx prisma/seed/seed-restaurant-admin.ts",
     "assign:test-restaurant-admin": "node scripts/assign-test-restaurant-admin.mjs",
     "audit:customer-bookings": "node scripts/audit-customer-bookings.mjs",
