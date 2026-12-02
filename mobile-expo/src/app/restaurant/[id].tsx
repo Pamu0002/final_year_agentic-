@@ -7,6 +7,7 @@ import {
   Alert,
   Image,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,11 +17,39 @@ import {
 } from 'react-native';
 import { Screen } from '@/components/screen';
 import { brand } from '@/constants/brand';
+import { useTheme } from '@/hooks/use-theme';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { MenuItem, Promotion, Restaurant, Review } from '@/types/mobile-types';
+import { MenuItem, OpeningHoursDay, Promotion, Restaurant, Review } from '@/types/mobile-types';
+
+type SlotCapacity = {
+  time: string;
+  available: boolean;
+  remainingSeats: number;
+  reason?: string | null;
+};
+
+function parseImageUrls(raw: string[] | string | null | undefined): string[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.filter((u): u is string => typeof u === 'string' && u.length > 0);
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((u): u is string => typeof u === 'string' && u.length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+function formatOpeningHours(val: OpeningHoursDay | string | null): string {
+  if (!val) return 'Closed';
+  if (typeof val === 'string') return val;
+  if (val.closed || val.isOpen === false) return 'Closed';
+  if (val.open && val.close) return `${val.open} - ${val.close}`;
+  return 'Open Regular Hours';
+}
 
 export default function RestaurantScreen() {
+  const theme = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
@@ -30,22 +59,22 @@ export default function RestaurantScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Tab selection inside restaurant page
   const [activeTab, setActiveTab] = useState<'overview' | 'menu' | 'offers' | 'reviews'>('overview');
 
   // Booking Modal State
   const [bookingModalVisible, setBookingModalVisible] = useState(false);
-  const [bookingDate, setBookingDate] = useState(new Date().toISOString().split('T')[0]);
+  const [bookingDate, setBookingDate] = useState(new Date().toISOString().slice(0, 10));
   const [bookingTime, setBookingTime] = useState('19:00');
   const [partySize, setPartySize] = useState(2);
   const [specialRequests, setSpecialRequests] = useState('');
   const [submittingBooking, setSubmittingBooking] = useState(false);
-  const [availability, setAvailability] = useState<{ time: string; available: boolean; remainingSeats: number; reason?: string | null }[]>([]);
+  const [availability, setAvailability] = useState<SlotCapacity[]>([]);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
 
   // Waitlist Modal State
   const [waitlistModalVisible, setWaitlistModalVisible] = useState(false);
   const [waitlistPartySize, setWaitlistPartySize] = useState(2);
+  const [waitlistTime, setWaitlistTime] = useState('19:00');
   const [submittingWaitlist, setSubmittingWaitlist] = useState(false);
 
   // Favorite State
@@ -54,12 +83,15 @@ export default function RestaurantScreen() {
   useEffect(() => {
     if (!id) return;
     setLoading(true);
+    setError(null);
 
     Promise.all([
       api<Restaurant>(`/api/restaurants/${id}`).catch(() => null),
       api<MenuItem[]>(`/api/restaurants/${id}/menu`).catch(() => []),
       api<Promotion[]>(`/api/restaurants/${id}/promotions`).catch(() => []),
-      api<{ data: Review[] }>(`/api/restaurants/${id}/reviews`).then((res) => res.data).catch(() => []),
+      api<{ data: Review[] }>(`/api/restaurants/${id}/reviews`)
+        .then((res) => res.data ?? [])
+        .catch(() => []),
     ])
       .then(([restData, menuData, promoData, reviewData]) => {
         if (!restData) {
@@ -74,26 +106,40 @@ export default function RestaurantScreen() {
       .finally(() => setLoading(false));
   }, [id]);
 
+  const activePartySize = waitlistModalVisible ? waitlistPartySize : partySize;
+
   useEffect(() => {
-    if (!id || (!bookingModalVisible && !waitlistModalVisible) || !bookingDate) return;
+    if (!id || (!bookingModalVisible && !waitlistModalVisible) || !/^\d{4}-\d{2}-\d{2}$/.test(bookingDate)) {
+      return;
+    }
     setAvailabilityLoading(true);
-    api<{ time: string; available: boolean; remainingSeats: number; reason?: string | null }[]>(
-      `/api/restaurants/${id}/slot-capacity?date=${encodeURIComponent(bookingDate)}&partySize=${partySize}`,
+    api<SlotCapacity[]>(
+      `/api/restaurants/${id}/slot-capacity?date=${encodeURIComponent(bookingDate)}&partySize=${activePartySize}`,
     )
       .then((slots) => {
         setAvailability(slots);
-        if (!slots.some((slot) => slot.time === bookingTime && slot.available)) {
-          setBookingTime(slots.find((slot) => slot.available)?.time ?? '');
+        if (bookingModalVisible) {
+          if (!slots.some((slot) => slot.time === bookingTime && slot.available)) {
+            setBookingTime(slots.find((slot) => slot.available)?.time ?? '');
+          }
+        }
+        if (waitlistModalVisible) {
+          if (!slots.some((slot) => slot.time === waitlistTime)) {
+            setWaitlistTime(slots.find((slot) => !slot.available)?.time ?? slots[0]?.time ?? '');
+          }
         }
       })
       .catch(() => setAvailability([]))
       .finally(() => setAvailabilityLoading(false));
-  }, [id, bookingModalVisible, waitlistModalVisible, bookingDate, partySize]);
+  }, [id, bookingModalVisible, waitlistModalVisible, bookingDate, activePartySize]);
 
   useEffect(() => {
-    if (!id || !user) return;
+    if (!id || !user) {
+      setIsFavorite(false);
+      return;
+    }
     api<{ isFavorited: boolean }>(`/api/users/me/favorites/${id}/check`)
-      .then((result) => setIsFavorite(result.isFavorited))
+      .then((result) => setIsFavorite(Boolean(result.isFavorited)))
       .catch(() => undefined);
   }, [id, user]);
 
@@ -102,21 +148,44 @@ export default function RestaurantScreen() {
       router.push('/sign-in');
       return;
     }
-    setIsFavorite(!isFavorite);
+    const nextState = !isFavorite;
+    setIsFavorite(nextState);
     try {
-      if (!isFavorite) {
+      if (nextState) {
         await api('/api/users/me/favorites', { method: 'POST', body: { restaurantId: id } });
       } else {
         await api(`/api/users/me/favorites/${id}`, { method: 'DELETE' });
       }
-    } catch (e) {
-      // Revert if error
-      setIsFavorite(isFavorite);
+    } catch {
+      setIsFavorite(!nextState);
     }
   };
 
+  const openBookingModal = () => {
+    if (!user) {
+      router.push('/sign-in');
+      return;
+    }
+    setBookingModalVisible(true);
+  };
+
+  const openWaitlistModal = () => {
+    if (!user) {
+      router.push('/sign-in');
+      return;
+    }
+    setWaitlistModalVisible(true);
+  };
+
   const handleBookTable = async () => {
-    if (!id || !bookingTime) return;
+    if (!id || !bookingTime) {
+      Alert.alert('Select a time slot', 'Choose an available date and time before continuing.');
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(bookingDate.trim())) {
+      Alert.alert('Invalid date', 'Please enter date as YYYY-MM-DD.');
+      return;
+    }
     setSubmittingBooking(true);
     let pendingReservationId: string | null = null;
     try {
@@ -124,47 +193,77 @@ export default function RestaurantScreen() {
         method: 'POST',
         body: {
           restaurantId: id,
-          date: bookingDate,
+          date: bookingDate.trim(),
           time: bookingTime,
           partySize,
-          specialRequests: specialRequests || undefined,
+          specialRequests: specialRequests.trim() || undefined,
         },
       });
       pendingReservationId = reservation.id;
-      const checkout = await api<{ paymentUrl: string }>('/api/payments/checkout-session', {
-        method: 'POST',
-        body: { reservationId: reservation.id, orderItems: [] },
-      });
+      const checkout = await api<{ paymentUrl: string; sessionId?: string }>(
+        '/api/payments/checkout-session',
+        {
+          method: 'POST',
+          body: { reservationId: reservation.id, orderItems: [] },
+        },
+      );
       setBookingModalVisible(false);
       await WebBrowser.openBrowserAsync(checkout.paymentUrl, {
         presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET,
       });
+
+      if (checkout.sessionId) {
+        const confirmed = await api<{ paymentStatus: string; reservationStatus: string }>(
+          '/api/payments/confirm-session',
+          {
+            method: 'POST',
+            body: { sessionId: checkout.sessionId },
+          },
+        ).catch(() => null);
+        if (confirmed?.paymentStatus === 'SUCCEEDED') {
+          Alert.alert(
+            'Payment Received!',
+            'Your deposit is paid. The restaurant will confirm your table shortly.',
+          );
+        }
+      }
       router.push('/(tabs)/reservations');
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (pendingReservationId) {
         await api(`/api/reservations/${pendingReservationId}`, { method: 'DELETE' }).catch(() => undefined);
       }
-      Alert.alert('Booking Error', err.message || 'Could not place reservation.');
+      const msg = err instanceof Error ? err.message : 'Could not place reservation.';
+      Alert.alert('Booking Error', msg);
     } finally {
       setSubmittingBooking(false);
     }
   };
 
   const handleJoinWaitlist = async () => {
-    if (!id || !bookingTime) {
-      Alert.alert('Select a time', 'Choose a date and unavailable time before joining the waitlist.');
+    if (!id || !waitlistTime) {
+      Alert.alert('Select a time', 'Choose a date and time slot before joining the waitlist.');
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(bookingDate.trim())) {
+      Alert.alert('Invalid date', 'Please enter date as YYYY-MM-DD.');
       return;
     }
     setSubmittingWaitlist(true);
     try {
       await api('/api/waitlist', {
         method: 'POST',
-        body: { restaurantId: id, date: bookingDate, time: bookingTime, partySize: waitlistPartySize },
+        body: {
+          restaurantId: id,
+          date: bookingDate.trim(),
+          time: waitlistTime,
+          partySize: waitlistPartySize,
+        },
       });
       setWaitlistModalVisible(false);
-      Alert.alert('Joined Waitlist!', 'You have been added to the queue.');
-    } catch (err: any) {
-      Alert.alert('Waitlist Error', err.message || 'Could not join waitlist.');
+      Alert.alert('Joined Waitlist!', 'You have been added to the queue. Track your position in My Waitlists.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not join waitlist.';
+      Alert.alert('Waitlist Error', msg);
     } finally {
       setSubmittingWaitlist(false);
     }
@@ -172,21 +271,21 @@ export default function RestaurantScreen() {
 
   if (loading) {
     return (
-      <Screen style={styles.centerContainer}>
-        <ActivityIndicator size="large" color={brand.green} />
-        <Text style={{ marginTop: 12, color: brand.muted }}>Loading restaurant details...</Text>
+      <Screen scroll={false} style={styles.centerContainer}>
+        <ActivityIndicator size="large" color={theme.primary} />
+        <Text style={{ marginTop: 12, color: theme.textSecondary }}>Loading restaurant details...</Text>
       </Screen>
     );
   }
 
   if (error || !restaurant) {
     return (
-      <Screen style={styles.centerContainer}>
+      <Screen scroll={false} style={styles.centerContainer}>
         <Ionicons name="alert-circle-outline" size={48} color={brand.coral} />
-        <Text style={styles.errorTitle}>Error Loading Venue</Text>
-        <Text style={styles.errorDesc}>{error || 'Could not find details.'}</Text>
+        <Text style={[styles.errorTitle, { color: theme.text }]}>Error Loading Venue</Text>
+        <Text style={[styles.errorDesc, { color: theme.textSecondary }]}>{error || 'Could not find details.'}</Text>
         <Pressable
-          style={styles.backBtn}
+          style={[styles.backBtn, { backgroundColor: theme.primary }]}
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/explore'))}
         >
           <Text style={styles.backBtnText}>Back to Explore</Text>
@@ -199,23 +298,23 @@ export default function RestaurantScreen() {
   const categories = Array.from(new Set(menuItems.map((m) => m.category || 'Main Course')));
 
   return (
-    <Screen style={{ paddingHorizontal: 0 }}>
+    <Screen scroll={false}>
       {/* Top Navigation Bar */}
-      <View style={styles.navHeader}>
+      <View style={[styles.navHeader, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
         <Pressable
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/explore'))}
           style={styles.headerIconBtn}
         >
-          <Ionicons name="arrow-back" size={22} color={brand.ink} />
+          <Ionicons name="arrow-back" size={22} color={theme.text} />
         </Pressable>
-        <Text style={styles.headerTitle} numberOfLines={1}>
+        <Text style={[styles.headerTitle, { color: theme.text }]} numberOfLines={1}>
           {restaurant.name}
         </Text>
         <Pressable onPress={toggleFavorite} style={styles.headerIconBtn}>
           <Ionicons
             name={isFavorite ? 'heart' : 'heart-outline'}
             size={22}
-            color={isFavorite ? brand.coral : brand.ink}
+            color={isFavorite ? brand.coral : theme.text}
           />
         </Pressable>
       </View>
@@ -226,8 +325,8 @@ export default function RestaurantScreen() {
           {cover ? (
             <Image source={{ uri: cover }} style={styles.heroImage} resizeMode="cover" />
           ) : (
-            <View style={styles.heroPlaceholder}>
-              <Ionicons name="restaurant" size={48} color={brand.green} />
+            <View style={[styles.heroPlaceholder, { backgroundColor: theme.backgroundElement }]}>
+              <Ionicons name="restaurant" size={48} color={theme.primary} />
             </View>
           )}
 
@@ -237,44 +336,49 @@ export default function RestaurantScreen() {
         </View>
 
         {/* Header Details Info */}
-        <View style={styles.detailsHeader}>
+        <View style={[styles.detailsHeader, { backgroundColor: theme.card }]}>
           <View style={styles.titleRow}>
-            <Text style={styles.restaurantName}>{restaurant.name}</Text>
-            {restaurant.isVerified && <Ionicons name="checkmark-circle" size={20} color={brand.green} />}
+            <Text style={[styles.restaurantName, { color: theme.text }]}>{restaurant.name}</Text>
+            {restaurant.isVerified && <Ionicons name="checkmark-circle" size={20} color={theme.primary} />}
           </View>
 
           <View style={styles.metaRow}>
-            <Ionicons name="location-outline" size={16} color={brand.muted} />
-            <Text style={styles.areaText}>
+            <Ionicons name="location-outline" size={16} color={theme.textSecondary} />
+            <Text style={[styles.areaText, { color: theme.textSecondary }]}>
               {restaurant.area} · {restaurant.address}
             </Text>
           </View>
 
           <View style={styles.statsRow}>
-            <View style={styles.statChip}>
+            <View style={[styles.statChip, { backgroundColor: theme.backgroundElement }]}>
               <Ionicons name="star" size={15} color={brand.gold} />
-              <Text style={styles.statText}>
+              <Text style={[styles.statText, { color: theme.text }]}>
                 {restaurant.avgRating ? restaurant.avgRating.toFixed(1) : 'New'} ({restaurant.totalReviews} reviews)
               </Text>
             </View>
-            <View style={styles.statChip}>
-              <Text style={styles.statText}>Price: {restaurant.priceRange}</Text>
+            <View style={[styles.statChip, { backgroundColor: theme.backgroundElement }]}>
+              <Text style={[styles.statText, { color: theme.text }]}>Price: {restaurant.priceRange}</Text>
             </View>
-            <View style={styles.statChip}>
-              <Text style={styles.statText}>Deposit: LKR {restaurant.reservationDeposit}</Text>
+            <View style={[styles.statChip, { backgroundColor: theme.backgroundElement }]}>
+              <Text style={[styles.statText, { color: theme.text }]}>
+                Deposit: LKR {restaurant.reservationDeposit}
+              </Text>
             </View>
           </View>
         </View>
 
         {/* Section Tabs */}
-        <View style={styles.tabsRow}>
+        <View style={[styles.tabsRow, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
           {(['overview', 'menu', 'offers', 'reviews'] as const).map((tab) => (
             <Pressable
               key={tab}
-              style={[styles.tabBtn, activeTab === tab && styles.activeTabBtn]}
+              style={[
+                styles.tabBtn,
+                activeTab === tab && { borderBottomWidth: 2, borderBottomColor: theme.primary },
+              ]}
               onPress={() => setActiveTab(tab)}
             >
-              <Text style={[styles.tabText, activeTab === tab && styles.activeTabText]}>
+              <Text style={[styles.tabText, { color: activeTab === tab ? theme.primary : theme.textSecondary }]}>
                 {tab.toUpperCase()}
               </Text>
             </Pressable>
@@ -285,44 +389,42 @@ export default function RestaurantScreen() {
         {activeTab === 'overview' && (
           <View style={styles.tabContent}>
             {restaurant.description && (
-              <View style={styles.cardSection}>
-                <Text style={styles.sectionHeading}>About {restaurant.name}</Text>
-                <Text style={styles.bodyText}>{restaurant.description}</Text>
+              <View style={[styles.cardSection, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                <Text style={[styles.sectionHeading, { color: theme.text }]}>About {restaurant.name}</Text>
+                <Text style={[styles.bodyText, { color: theme.textSecondary }]}>{restaurant.description}</Text>
               </View>
             )}
 
-            <View style={styles.cardSection}>
-              <Text style={styles.sectionHeading}>Contact & Location</Text>
+            <View style={[styles.cardSection, { backgroundColor: theme.card, borderColor: theme.border }]}>
+              <Text style={[styles.sectionHeading, { color: theme.text }]}>Contact & Location</Text>
               {restaurant.phone && (
                 <View style={styles.infoRow}>
-                  <Ionicons name="call-outline" size={18} color={brand.green} />
-                  <Text style={styles.infoText}>{restaurant.phone}</Text>
+                  <Ionicons name="call-outline" size={18} color={theme.primary} />
+                  <Text style={[styles.infoText, { color: theme.text }]}>{restaurant.phone}</Text>
                 </View>
               )}
               {restaurant.email && (
                 <View style={styles.infoRow}>
-                  <Ionicons name="mail-outline" size={18} color={brand.green} />
-                  <Text style={styles.infoText}>{restaurant.email}</Text>
+                  <Ionicons name="mail-outline" size={18} color={theme.primary} />
+                  <Text style={[styles.infoText, { color: theme.text }]}>{restaurant.email}</Text>
                 </View>
               )}
               {restaurant.website && (
                 <View style={styles.infoRow}>
-                  <Ionicons name="globe-outline" size={18} color={brand.green} />
-                  <Text style={styles.infoText}>{restaurant.website}</Text>
+                  <Ionicons name="globe-outline" size={18} color={theme.primary} />
+                  <Text style={[styles.infoText, { color: theme.text }]}>{restaurant.website}</Text>
                 </View>
               )}
             </View>
 
             {restaurant.openingHours && (
-              <View style={styles.cardSection}>
-                <Text style={styles.sectionHeading}>Opening Hours</Text>
+              <View style={[styles.cardSection, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                <Text style={[styles.sectionHeading, { color: theme.text }]}>Opening Hours</Text>
                 {Object.entries(restaurant.openingHours).map(([day, val]) => (
                   <View key={day} style={styles.hoursRow}>
-                    <Text style={styles.dayText}>{day.toUpperCase()}</Text>
-                    <Text style={styles.hoursText}>
-                      {typeof val === 'object' && val?.open
-                        ? `${val.open} - ${val.close}`
-                        : 'Open Regular Hours'}
+                    <Text style={[styles.dayText, { color: theme.text }]}>{day.toUpperCase()}</Text>
+                    <Text style={[styles.hoursText, { color: theme.textSecondary }]}>
+                      {formatOpeningHours(val)}
                     </Text>
                   </View>
                 ))}
@@ -334,29 +436,38 @@ export default function RestaurantScreen() {
         {/* Tab 2: Menu */}
         {activeTab === 'menu' && (
           <View style={styles.tabContent}>
-            {categories.map((category) => (
-              <View key={category} style={{ marginBottom: 16 }}>
-                <Text style={styles.categoryTitle}>{category}</Text>
-                {menuItems
-                  .filter((m) => (m.category || 'Main Course') === category)
-                  .map((item) => (
-                    <View key={item.id} style={styles.menuCard}>
-                      {item.imageUrl && (
-                        <Image source={{ uri: item.imageUrl }} style={styles.menuImage} resizeMode="cover" />
-                      )}
-                      <View style={{ flex: 1, gap: 4 }}>
-                        <Text style={styles.menuItemName}>{item.name}</Text>
-                        {item.description && (
-                          <Text style={styles.menuItemDesc} numberOfLines={2}>
-                            {item.description}
-                          </Text>
+            {menuItems.length === 0 ? (
+              <Text style={[styles.emptyText, { color: theme.textSecondary }]}>Menu coming soon.</Text>
+            ) : (
+              categories.map((category) => (
+                <View key={category} style={{ marginBottom: 16 }}>
+                  <Text style={[styles.categoryTitle, { color: theme.text }]}>{category}</Text>
+                  {menuItems
+                    .filter((m) => (m.category || 'Main Course') === category)
+                    .map((item) => (
+                      <View
+                        key={item.id}
+                        style={[styles.menuCard, { backgroundColor: theme.card, borderColor: theme.border }]}
+                      >
+                        {item.imageUrl && (
+                          <Image source={{ uri: item.imageUrl }} style={styles.menuImage} resizeMode="cover" />
                         )}
-                        <Text style={styles.menuItemPrice}>LKR {item.price.toLocaleString()}</Text>
+                        <View style={{ flex: 1, gap: 4 }}>
+                          <Text style={[styles.menuItemName, { color: theme.text }]}>{item.name}</Text>
+                          {item.description && (
+                            <Text style={[styles.menuItemDesc, { color: theme.textSecondary }]} numberOfLines={2}>
+                              {item.description}
+                            </Text>
+                          )}
+                          <Text style={[styles.menuItemPrice, { color: theme.primary }]}>
+                            LKR {item.price.toLocaleString()}
+                          </Text>
+                        </View>
                       </View>
-                    </View>
-                  ))}
-              </View>
-            ))}
+                    ))}
+                </View>
+              ))
+            )}
           </View>
         )}
 
@@ -364,12 +475,14 @@ export default function RestaurantScreen() {
         {activeTab === 'offers' && (
           <View style={styles.tabContent}>
             {promotions.length === 0 ? (
-              <Text style={styles.emptyText}>No special promotions running currently.</Text>
+              <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
+                No special promotions running currently.
+              </Text>
             ) : (
               promotions.map((p) => (
                 <View key={p.id} style={styles.promoCard}>
                   <View style={styles.promoBadge}>
-                    <Text style={styles.promoBadgeText}>{p.type}</Text>
+                    <Text style={styles.promoBadgeText}>{p.type.replaceAll('_', ' ')}</Text>
                   </View>
                   <Text style={styles.promoTitle}>{p.title}</Text>
                   {p.description && <Text style={styles.promoDesc}>{p.description}</Text>}
@@ -386,106 +499,160 @@ export default function RestaurantScreen() {
         {activeTab === 'reviews' && (
           <View style={styles.tabContent}>
             {reviews.length === 0 ? (
-              <Text style={styles.emptyText}>No customer reviews yet.</Text>
+              <Text style={[styles.emptyText, { color: theme.textSecondary }]}>No customer reviews yet.</Text>
             ) : (
-              reviews.map((rev) => (
-                <View key={rev.id} style={styles.reviewCard}>
-                  <View style={styles.reviewHeader}>
-                    <Text style={styles.reviewUser}>{rev.user?.name || 'Customer'}</Text>
-                    <Text style={styles.reviewRating}>★ {rev.rating}</Text>
-                  </View>
-                  {rev.comment && <Text style={styles.reviewComment}>{rev.comment}</Text>}
-                  {rev.reply && (
-                    <View style={styles.ownerReply}>
-                      <Text style={styles.ownerReplyTag}>Response from Owner:</Text>
-                      <Text style={styles.ownerReplyText}>{rev.reply.content}</Text>
+              reviews.map((rev) => {
+                const reviewPhotos = parseImageUrls(rev.imageUrls);
+                return (
+                  <View
+                    key={rev.id}
+                    style={[styles.reviewCard, { backgroundColor: theme.card, borderColor: theme.border }]}
+                  >
+                    <View style={styles.reviewHeader}>
+                      <Text style={[styles.reviewUser, { color: theme.text }]}>
+                        {rev.user?.name || 'Customer'}
+                      </Text>
+                      <Text style={styles.reviewRating}>★ {rev.rating}</Text>
                     </View>
-                  )}
-                </View>
-              ))
+                    {rev.comment && (
+                      <Text style={[styles.reviewComment, { color: theme.textSecondary }]}>{rev.comment}</Text>
+                    )}
+                    {reviewPhotos.length > 0 && (
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>
+                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                          {reviewPhotos.map((uri, idx) => (
+                            <Image
+                              key={`${rev.id}-img-${idx}`}
+                              source={{ uri }}
+                              style={styles.reviewPhoto}
+                              resizeMode="cover"
+                            />
+                          ))}
+                        </View>
+                      </ScrollView>
+                    )}
+                    {rev.reply && (
+                      <View style={[styles.ownerReply, { backgroundColor: theme.backgroundElement }]}>
+                        <Text style={[styles.ownerReplyTag, { color: theme.primary }]}>Response from Owner:</Text>
+                        <Text style={[styles.ownerReplyText, { color: theme.text }]}>{rev.reply.content}</Text>
+                      </View>
+                    )}
+                  </View>
+                );
+              })
             )}
           </View>
         )}
       </ScrollView>
 
       {/* Fixed Bottom Booking Bar */}
-      <View style={styles.bottomActionBar}>
-        <Pressable style={styles.bookBtn} onPress={() => setBookingModalVisible(true)}>
+      <View
+        style={[
+          styles.bottomActionBar,
+          { backgroundColor: theme.card, borderTopColor: theme.border, paddingBottom: Platform.OS === 'ios' ? 24 : 12 },
+        ]}
+      >
+        <Pressable style={[styles.bookBtn, { backgroundColor: theme.primary }]} onPress={openBookingModal}>
           <Ionicons name="calendar-outline" size={20} color="#FFFFFF" />
           <Text style={styles.bookBtnText}>Reserve Table</Text>
         </Pressable>
 
-        <Pressable style={styles.waitlistBtn} onPress={() => setWaitlistModalVisible(true)}>
-          <Ionicons name="people-outline" size={18} color={brand.green} />
-          <Text style={styles.waitlistBtnText}>Waitlist</Text>
+        <Pressable style={[styles.waitlistBtn, { borderColor: theme.primary }]} onPress={openWaitlistModal}>
+          <Ionicons name="people-outline" size={18} color={theme.primary} />
+          <Text style={[styles.waitlistBtnText, { color: theme.primary }]}>Waitlist</Text>
         </Pressable>
       </View>
 
       {/* Table Booking Modal */}
       <Modal visible={bookingModalVisible} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
+          <View style={[styles.modalCard, { backgroundColor: theme.card }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Book a Table at {restaurant.name}</Text>
+              <Text style={[styles.modalTitle, { color: theme.text }]}>Book a Table at {restaurant.name}</Text>
               <Pressable onPress={() => setBookingModalVisible(false)}>
-                <Ionicons name="close" size={22} color={brand.ink} />
+                <Ionicons name="close" size={22} color={theme.text} />
               </Pressable>
             </View>
 
-            <ScrollView style={{ maxHeight: 400 }}>
-              <Text style={styles.label}>Date (YYYY-MM-DD)</Text>
+            <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
+              <Text style={[styles.label, { color: theme.text }]}>Date (YYYY-MM-DD)</Text>
               <TextInput
-                style={styles.input}
+                style={[styles.input, { borderColor: theme.border, color: theme.text, backgroundColor: theme.background }]}
                 value={bookingDate}
                 onChangeText={setBookingDate}
-                placeholder="2026-09-25"
+                placeholder="2026-12-15"
+                placeholderTextColor={theme.textSecondary}
               />
 
-              <Text style={styles.label}>Time Slot</Text>
-              {availabilityLoading ? (
-                <ActivityIndicator color={brand.green} style={{ marginVertical: 16 }} />
-              ) : availability.length === 0 ? (
-                <Text style={styles.emptyText}>No bookable times are available for this date and party size.</Text>
-              ) : (
-              <View style={styles.timeSlots}>
-                {availability.map((slot) => (
-                  <Pressable
-                    key={slot.time}
-                    disabled={!slot.available}
-                    style={[styles.slotBtn, bookingTime === slot.time && styles.slotBtnActive, !slot.available && { opacity: 0.35 }]}
-                    onPress={() => setBookingTime(slot.time)}
-                  >
-                    <Text style={[styles.slotText, bookingTime === slot.time && styles.slotTextActive]}>
-                      {slot.time}
-                    </Text>
-                    {slot.available && <Text style={[styles.slotCapacity, bookingTime === slot.time && styles.slotTextActive]}>{slot.remainingSeats} seats</Text>}
-                  </Pressable>
-                ))}
-              </View>
-              )}
-
-              <Text style={styles.label}>Party Size: {partySize} guests</Text>
+              <Text style={[styles.label, { color: theme.text }]}>Party Size: {partySize} guests</Text>
               <View style={styles.partyRow}>
                 {[1, 2, 3, 4, 6, 8, 10].map((num) => (
                   <Pressable
                     key={num}
-                    style={[styles.partyChip, partySize === num && styles.partyChipActive]}
+                    style={[
+                      styles.partyChip,
+                      { borderColor: theme.border },
+                      partySize === num && { backgroundColor: theme.primary, borderColor: theme.primary },
+                    ]}
                     onPress={() => setPartySize(num)}
                   >
-                    <Text style={[styles.partyChipText, partySize === num && styles.partyChipTextActive]}>
+                    <Text style={[styles.partyChipText, { color: partySize === num ? '#FFFFFF' : theme.text }]}>
                       {num}
                     </Text>
                   </Pressable>
                 ))}
               </View>
 
-              <Text style={styles.label}>Special Requests (Optional)</Text>
+              <Text style={[styles.label, { color: theme.text }]}>Time Slot</Text>
+              {availabilityLoading ? (
+                <ActivityIndicator color={theme.primary} style={{ marginVertical: 16 }} />
+              ) : availability.length === 0 ? (
+                <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
+                  No bookable times are available for this date and party size.
+                </Text>
+              ) : (
+                <View style={styles.timeSlots}>
+                  {availability.map((slot) => (
+                    <Pressable
+                      key={slot.time}
+                      disabled={!slot.available}
+                      style={[
+                        styles.slotBtn,
+                        { borderColor: theme.border },
+                        bookingTime === slot.time && { backgroundColor: theme.primary, borderColor: theme.primary },
+                        !slot.available && { opacity: 0.35 },
+                      ]}
+                      onPress={() => setBookingTime(slot.time)}
+                    >
+                      <Text style={[styles.slotText, { color: bookingTime === slot.time ? '#FFFFFF' : theme.text }]}>
+                        {slot.time}
+                      </Text>
+                      {slot.available && (
+                        <Text
+                          style={[
+                            styles.slotCapacity,
+                            { color: bookingTime === slot.time ? '#FFFFFF' : theme.textSecondary },
+                          ]}
+                        >
+                          {slot.remainingSeats} seats
+                        </Text>
+                      )}
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+
+              <Text style={[styles.label, { color: theme.text }]}>Special Requests (Optional)</Text>
               <TextInput
-                style={[styles.input, { height: 70 }]}
+                style={[
+                  styles.input,
+                  { height: 70, paddingTop: 10, borderColor: theme.border, color: theme.text, backgroundColor: theme.background },
+                ]}
                 multiline
                 value={specialRequests}
                 onChangeText={setSpecialRequests}
                 placeholder="Dietary preferences, seating preference..."
+                placeholderTextColor={theme.textSecondary}
               />
 
               {restaurant.reservationDeposit > 0 && (
@@ -499,9 +666,12 @@ export default function RestaurantScreen() {
             </ScrollView>
 
             <Pressable
-              style={styles.confirmBtn}
+              style={[
+                styles.confirmBtn,
+                { backgroundColor: theme.primary, opacity: submittingBooking || !bookingTime ? 0.6 : 1 },
+              ]}
               onPress={handleBookTable}
-              disabled={submittingBooking}
+              disabled={submittingBooking || !bookingTime}
             >
               {submittingBooking ? (
                 <ActivityIndicator color="#FFFFFF" />
@@ -516,40 +686,90 @@ export default function RestaurantScreen() {
       {/* Join Waitlist Modal */}
       <Modal visible={waitlistModalVisible} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
+          <View style={[styles.modalCard, { backgroundColor: theme.card }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Join Waitlist</Text>
+              <Text style={[styles.modalTitle, { color: theme.text }]}>Join Waitlist</Text>
               <Pressable onPress={() => setWaitlistModalVisible(false)}>
-                <Ionicons name="close" size={22} color={brand.ink} />
+                <Ionicons name="close" size={22} color={theme.text} />
               </Pressable>
             </View>
 
-            <Text style={styles.label}>For {bookingDate} at {bookingTime || 'a selected time'}</Text>
-            <TextInput style={styles.input} value={bookingDate} onChangeText={setBookingDate} placeholder="YYYY-MM-DD" />
-            <View style={styles.timeSlots}>
-              {availability.map((slot) => <Pressable key={slot.time} style={[styles.slotBtn, bookingTime===slot.time&&styles.slotBtnActive]} onPress={()=>setBookingTime(slot.time)}><Text style={[styles.slotText,bookingTime===slot.time&&styles.slotTextActive]}>{slot.time}</Text></Pressable>)}
-            </View>
-            <Text style={styles.label}>Party Size</Text>
-            <View style={styles.partyRow}>
-              {[1, 2, 3, 4, 6, 8].map((num) => (
-                <Pressable
-                  key={num}
-                  style={[styles.partyChip, waitlistPartySize === num && styles.partyChipActive]}
-                  onPress={() => setWaitlistPartySize(num)}
-                >
-                  <Text
-                    style={[styles.partyChipText, waitlistPartySize === num && styles.partyChipTextActive]}
+            <ScrollView style={{ maxHeight: 400 }} showsVerticalScrollIndicator={false}>
+              <Text style={[styles.label, { color: theme.text }]}>Date (YYYY-MM-DD)</Text>
+              <TextInput
+                style={[styles.input, { borderColor: theme.border, color: theme.text, backgroundColor: theme.background }]}
+                value={bookingDate}
+                onChangeText={setBookingDate}
+                placeholder="2026-12-15"
+                placeholderTextColor={theme.textSecondary}
+              />
+
+              <Text style={[styles.label, { color: theme.text }]}>Party Size: {waitlistPartySize} guests</Text>
+              <View style={styles.partyRow}>
+                {[1, 2, 3, 4, 6, 8].map((num) => (
+                  <Pressable
+                    key={num}
+                    style={[
+                      styles.partyChip,
+                      { borderColor: theme.border },
+                      waitlistPartySize === num && { backgroundColor: theme.primary, borderColor: theme.primary },
+                    ]}
+                    onPress={() => setWaitlistPartySize(num)}
                   >
-                    {num}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
+                    <Text style={[styles.partyChipText, { color: waitlistPartySize === num ? '#FFFFFF' : theme.text }]}>
+                      {num}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <Text style={[styles.label, { color: theme.text }]}>Preferred Time Slot</Text>
+              {availabilityLoading ? (
+                <ActivityIndicator color={theme.primary} style={{ marginVertical: 14 }} />
+              ) : availability.length === 0 ? (
+                <TextInput
+                  style={[styles.input, { borderColor: theme.border, color: theme.text, backgroundColor: theme.background }]}
+                  value={waitlistTime}
+                  onChangeText={setWaitlistTime}
+                  placeholder="HH:MM (e.g. 19:00)"
+                  placeholderTextColor={theme.textSecondary}
+                />
+              ) : (
+                <View style={styles.timeSlots}>
+                  {availability.map((slot) => (
+                    <Pressable
+                      key={slot.time}
+                      style={[
+                        styles.slotBtn,
+                        { borderColor: theme.border },
+                        waitlistTime === slot.time && { backgroundColor: theme.primary, borderColor: theme.primary },
+                      ]}
+                      onPress={() => setWaitlistTime(slot.time)}
+                    >
+                      <Text style={[styles.slotText, { color: waitlistTime === slot.time ? '#FFFFFF' : theme.text }]}>
+                        {slot.time}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.slotCapacity,
+                          { color: waitlistTime === slot.time ? '#FFFFFF' : theme.textSecondary },
+                        ]}
+                      >
+                        {slot.available ? `${slot.remainingSeats} open` : 'Full'}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+            </ScrollView>
 
             <Pressable
-              style={[styles.confirmBtn, { marginTop: 24 }]}
+              style={[
+                styles.confirmBtn,
+                { backgroundColor: theme.primary, marginTop: 18, opacity: submittingWaitlist || !waitlistTime ? 0.6 : 1 },
+              ]}
               onPress={handleJoinWaitlist}
-              disabled={submittingWaitlist}
+              disabled={submittingWaitlist || !waitlistTime}
             >
               {submittingWaitlist ? (
                 <ActivityIndicator color="#FFFFFF" />
@@ -566,9 +786,9 @@ export default function RestaurantScreen() {
 
 const styles = StyleSheet.create({
   centerContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  errorTitle: { fontSize: 20, fontWeight: '700', color: brand.ink, marginTop: 12 },
-  errorDesc: { color: brand.muted, textAlign: 'center', marginTop: 4 },
-  backBtn: { marginTop: 16, backgroundColor: brand.green, paddingVertical: 10, paddingHorizontal: 20, borderRadius: 12 },
+  errorTitle: { fontSize: 20, fontWeight: '700', marginTop: 12 },
+  errorDesc: { textAlign: 'center', marginTop: 4 },
+  backBtn: { marginTop: 16, paddingVertical: 10, paddingHorizontal: 20, borderRadius: 12 },
   backBtnText: { color: '#FFFFFF', fontWeight: '700' },
   navHeader: {
     flexDirection: 'row',
@@ -577,13 +797,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: brand.border,
-    backgroundColor: '#FFFFFF',
   },
   headerIconBtn: { padding: 6 },
-  headerTitle: { fontSize: 18, fontWeight: '700', color: brand.ink, flex: 1, textAlign: 'center' },
-  scrollContent: { paddingBottom: 90 },
-  heroContainer: { height: 180, width: '100%', position: 'relative', backgroundColor: brand.mint },
+  headerTitle: { fontSize: 18, fontWeight: '700', flex: 1, textAlign: 'center' },
+  scrollContent: { paddingBottom: 105 },
+  heroContainer: { height: 180, width: '100%', position: 'relative' },
   heroImage: { height: '100%', width: '100%' },
   heroPlaceholder: { height: '100%', alignItems: 'center', justifyContent: 'center' },
   profileBadge: {
@@ -596,63 +814,46 @@ const styles = StyleSheet.create({
     borderWidth: 3,
     borderColor: '#FFFFFF',
   },
-  detailsHeader: { padding: 16, paddingTop: 26, backgroundColor: '#FFFFFF' },
+  detailsHeader: { padding: 16, paddingTop: 26 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  restaurantName: { fontSize: 24, fontWeight: '700', color: brand.ink },
+  restaurantName: { fontSize: 24, fontWeight: '700', flex: 1 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
-  areaText: { color: brand.muted, fontSize: 14 },
+  areaText: { fontSize: 14, flex: 1 },
   statsRow: { flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' },
   statChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: brand.cream,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 8,
   },
-  statText: { fontSize: 12, fontWeight: '600', color: brand.ink },
-  tabsRow: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: brand.border,
-    backgroundColor: '#FFFFFF',
-  },
+  statText: { fontSize: 12, fontWeight: '600' },
+  tabsRow: { flexDirection: 'row', borderBottomWidth: 1 },
   tabBtn: { flex: 1, paddingVertical: 12, alignItems: 'center' },
-  activeTabBtn: { borderBottomWidth: 2, borderBottomColor: brand.green },
-  tabText: { fontSize: 13, fontWeight: '600', color: brand.muted },
-  activeTabText: { color: brand.green },
+  tabText: { fontSize: 13, fontWeight: '600' },
   tabContent: { padding: 16 },
-  cardSection: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: brand.border,
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 12,
-  },
-  sectionHeading: { fontSize: 16, fontWeight: '700', color: brand.ink, marginBottom: 8 },
-  bodyText: { fontSize: 14, color: brand.muted, lineHeight: 21 },
+  cardSection: { borderWidth: 1, borderRadius: 16, padding: 16, marginBottom: 12 },
+  sectionHeading: { fontSize: 16, fontWeight: '700', marginBottom: 8 },
+  bodyText: { fontSize: 14, lineHeight: 21 },
   infoRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
-  infoText: { fontSize: 14, color: brand.ink },
+  infoText: { fontSize: 14 },
   hoursRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
-  dayText: { fontSize: 12, fontWeight: '700', color: brand.ink },
-  hoursText: { fontSize: 12, color: brand.muted },
-  categoryTitle: { fontSize: 18, fontWeight: '700', color: brand.ink, marginBottom: 10 },
+  dayText: { fontSize: 12, fontWeight: '700' },
+  hoursText: { fontSize: 12 },
+  categoryTitle: { fontSize: 18, fontWeight: '700', marginBottom: 10 },
   menuCard: {
     flexDirection: 'row',
     gap: 12,
-    backgroundColor: '#FFFFFF',
     padding: 12,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: brand.border,
     marginBottom: 10,
   },
   menuImage: { width: 70, height: 70, borderRadius: 10 },
-  menuItemName: { fontSize: 15, fontWeight: '700', color: brand.ink },
-  menuItemDesc: { fontSize: 13, color: brand.muted },
-  menuItemPrice: { fontSize: 14, fontWeight: '700', color: brand.green, marginTop: 4 },
+  menuItemName: { fontSize: 15, fontWeight: '700' },
+  menuItemDesc: { fontSize: 13 },
+  menuItemPrice: { fontSize: 14, fontWeight: '700', marginTop: 4 },
   promoCard: {
     backgroundColor: '#F0E6D6',
     borderRadius: 16,
@@ -666,22 +867,16 @@ const styles = StyleSheet.create({
   promoTitle: { fontSize: 17, fontWeight: '700', color: brand.ink, marginTop: 6 },
   promoDesc: { fontSize: 13, color: brand.muted, marginTop: 2 },
   promoDiscount: { fontSize: 15, fontWeight: '800', color: brand.coral, marginTop: 8 },
-  reviewCard: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: brand.border,
-    padding: 14,
-    borderRadius: 14,
-    marginBottom: 10,
-  },
+  reviewCard: { borderWidth: 1, padding: 14, borderRadius: 14, marginBottom: 10 },
   reviewHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
-  reviewUser: { fontWeight: '700', color: brand.ink },
+  reviewUser: { fontWeight: '700' },
   reviewRating: { fontWeight: '700', color: brand.gold },
-  reviewComment: { color: brand.muted, fontSize: 13 },
-  ownerReply: { marginTop: 8, backgroundColor: brand.mint, padding: 8, borderRadius: 8 },
-  ownerReplyTag: { fontSize: 11, fontWeight: '700', color: brand.green },
-  ownerReplyText: { fontSize: 12, color: brand.ink, marginTop: 2 },
-  emptyText: { textAlign: 'center', color: brand.muted, marginTop: 20 },
+  reviewComment: { fontSize: 13, lineHeight: 19 },
+  reviewPhoto: { width: 88, height: 88, borderRadius: 10 },
+  ownerReply: { marginTop: 8, padding: 8, borderRadius: 8 },
+  ownerReplyTag: { fontSize: 11, fontWeight: '700' },
+  ownerReplyText: { fontSize: 12, marginTop: 2 },
+  emptyText: { textAlign: 'center', marginTop: 20 },
   bottomActionBar: {
     position: 'absolute',
     bottom: 0,
@@ -690,13 +885,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     padding: 12,
     gap: 10,
-    backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: brand.border,
   },
   bookBtn: {
     flex: 2,
-    backgroundColor: brand.green,
     paddingVertical: 14,
     borderRadius: 14,
     flexDirection: 'row',
@@ -708,7 +900,6 @@ const styles = StyleSheet.create({
   waitlistBtn: {
     flex: 1,
     borderWidth: 1,
-    borderColor: brand.green,
     paddingVertical: 14,
     borderRadius: 14,
     flexDirection: 'row',
@@ -716,34 +907,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
   },
-  waitlistBtnText: { color: brand.green, fontWeight: '700', fontSize: 14 },
+  waitlistBtnText: { fontWeight: '700', fontSize: 14 },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  modalCard: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20 },
+  modalCard: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 28 },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
-  modalTitle: { fontSize: 18, fontWeight: '700', color: brand.ink },
-  label: { fontSize: 14, fontWeight: '600', color: brand.ink, marginTop: 12, marginBottom: 6 },
-  input: {
-    borderWidth: 1,
-    borderColor: brand.border,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    height: 46,
-    fontSize: 15,
-    color: brand.ink,
-  },
+  modalTitle: { fontSize: 18, fontWeight: '700', flex: 1 },
+  label: { fontSize: 14, fontWeight: '600', marginTop: 12, marginBottom: 6 },
+  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, height: 46, fontSize: 15 },
   timeSlots: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-  slotBtn: { paddingVertical: 8, paddingHorizontal: 12, borderWidth: 1, borderColor: brand.border, borderRadius: 10 },
-  slotBtnActive: { backgroundColor: brand.green, borderColor: brand.green },
-  slotText: { fontSize: 13, fontWeight: '600', color: brand.ink },
-  slotCapacity: { color: brand.muted, fontSize: 9, marginTop: 2 },
-  slotTextActive: { color: '#FFFFFF' },
+  slotBtn: { paddingVertical: 8, paddingHorizontal: 12, borderWidth: 1, borderRadius: 10 },
+  slotText: { fontSize: 13, fontWeight: '600' },
+  slotCapacity: { fontSize: 9, marginTop: 2 },
   partyRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-  partyChip: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: brand.border, alignItems: 'center', justifyContent: 'center' },
-  partyChipActive: { backgroundColor: brand.green, borderColor: brand.green },
-  partyChipText: { fontWeight: '700', color: brand.ink },
-  partyChipTextActive: { color: '#FFFFFF' },
+  partyChip: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  partyChipText: { fontWeight: '700' },
   depositNotice: { flexDirection: 'row', gap: 8, backgroundColor: '#F0E6D6', padding: 10, borderRadius: 10, marginTop: 14 },
   depositNoticeText: { color: brand.coral, fontSize: 12, flex: 1, lineHeight: 16 },
-  confirmBtn: { backgroundColor: brand.green, paddingVertical: 14, borderRadius: 14, alignItems: 'center', marginTop: 16 },
+  confirmBtn: { paddingVertical: 14, borderRadius: 14, alignItems: 'center', marginTop: 16 },
   confirmBtnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
 });

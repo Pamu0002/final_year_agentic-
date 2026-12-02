@@ -7,6 +7,17 @@ export interface OpeningHoursDay {
 
 export type OpeningHours = Record<string, OpeningHoursDay | string | null>;
 
+export interface ClosureStatus {
+  isClosedNow: boolean;
+  allDay: boolean;
+  label: string;
+  reason?: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  startDate: string;
+  endDate: string;
+}
+
 export interface Restaurant {
   id: string;
   name: string;
@@ -31,6 +42,7 @@ export interface Restaurant {
   longitude: number | null;
   distanceKm?: number;
   openingHours: OpeningHours | null;
+  closureStatus?: ClosureStatus | null;
 }
 
 export interface MenuItem {
@@ -47,6 +59,7 @@ export interface Review {
   id: string;
   rating: number;
   comment: string | null;
+  imageUrls?: string[] | string | null;
   createdAt: string;
   user: {
     name: string | null;
@@ -80,7 +93,7 @@ export interface Reservation {
   date: string;
   time: string;
   partySize: number;
-  status: 'PENDING' | 'CONFIRMED' | 'CHECKED_IN' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW' | string;
+  status: 'PENDING' | 'MODIFIED' | 'CONFIRMED' | 'CHECKED_IN' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW' | string;
   specialRequests?: string | null;
   depositAmount?: number;
   confirmationExpiresAt?: string | null;
@@ -94,6 +107,29 @@ export interface Reservation {
   } | null;
   review?: { id: string; rating: number; comment?: string | null } | null;
   createdAt?: string;
+}
+
+export interface PaymentHistoryItem {
+  id: string;
+  reservationId: string;
+  amount: number;
+  currency: string;
+  status: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'REFUNDED' | string;
+  receiptUrl?: string | null;
+  refundedAt?: string | null;
+  orderItems?: { name: string; price: number; quantity: number }[] | null;
+  createdAt: string;
+  reservation?: {
+    id: string;
+    date: string;
+    time: string;
+    partySize: number;
+    restaurant?: {
+      id: string;
+      name: string;
+      area: string;
+    } | null;
+  } | null;
 }
 
 export interface WaitlistEntry {
@@ -114,7 +150,7 @@ export interface UserProfile {
   name?: string;
   dietaryPreferences?: string[];
   loyaltyPoints?: number;
-  tier?: 'SILVER' | 'GOLD' | 'PLATINUM';
+  tier?: 'BRONZE' | 'SILVER' | 'GOLD' | 'PLATINUM';
 }
 
 export interface DiningPreferences {

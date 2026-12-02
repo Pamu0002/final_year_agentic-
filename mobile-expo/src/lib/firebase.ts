@@ -1,5 +1,5 @@
-import { initializeApp, getApps, getApp } from "firebase/app";
-import { initializeAuth, getAuth } from "firebase/auth";
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import { initializeAuth, getAuth, type Auth } from 'firebase/auth';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const firebaseConfig = {
@@ -14,11 +14,23 @@ const firebaseConfig = {
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 
 // Safely access getReactNativePersistence exported by firebase/auth at runtime on React Native
-const firebaseAuthModule = require('firebase/auth') as any;
+const firebaseAuthModule = require('firebase/auth') as {
+  getReactNativePersistence?: (storage: typeof AsyncStorage) => unknown;
+};
 const getReactNativePersistence = firebaseAuthModule.getReactNativePersistence;
 
-export const auth = getApps().length > 1
-  ? getAuth(app)
-  : initializeAuth(app, {
-      persistence: typeof getReactNativePersistence === 'function' ? getReactNativePersistence(AsyncStorage) : undefined,
+function createAuth(): Auth {
+  try {
+    return initializeAuth(app, {
+      persistence:
+        typeof getReactNativePersistence === 'function'
+          ? (getReactNativePersistence(AsyncStorage) as never)
+          : undefined,
     });
+  } catch {
+    // Already initialized (e.g. during Fast Refresh)
+    return getAuth(app);
+  }
+}
+
+export const auth = createAuth();

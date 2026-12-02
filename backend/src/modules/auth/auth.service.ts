@@ -3,23 +3,15 @@ import { sendEmail } from "../../config/nodemailer.js";
 import type { User } from "../../../generated/prisma/client.js";
 import type { z } from "zod";
 import type { RegisterBodySchema, UpdateProfileBodySchema } from "./auth.schema.js";
-import neo4j from "neo4j-driver";
+import { neo4jDatabase, neo4jDriver } from "../../config/neo4j.js";
 
 export type RegisterInput = z.infer<typeof RegisterBodySchema>;
 export type UpdateProfileInput = z.infer<typeof UpdateProfileBodySchema>;
 
 // ── Neo4j preference seeding ──────────────────────────────────────────────────
 
-const _neo4jDriver = neo4j.driver(
-  process.env.NEO4J_URI ?? "bolt://localhost:7687",
-  neo4j.auth.basic(
-    process.env.NEO4J_USER ?? "neo4j",
-    process.env.NEO4J_PASSWORD ?? "neo4j_pass",
-  ),
-);
-
 async function seedUserPreferences(userId: string, cuisines: string[]): Promise<void> {
-  const session = _neo4jDriver.session();
+  const session = neo4jDriver.session({ database: neo4jDatabase });
   try {
     for (const cuisine of cuisines) {
       await session.run(

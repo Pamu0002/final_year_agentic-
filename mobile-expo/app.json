@@ -7,6 +7,8 @@
     "icon": "./assets/images/icon.png",
     "scheme": "agentdine",
     "userInterfaceStyle": "automatic",
+    "backgroundColor": "#F7F1E7",
+    "primaryColor": "#6B1E2E",
     "ios": {
       "icon": "./assets/expo.icon"
     },

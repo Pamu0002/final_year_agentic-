@@ -1,12 +1,18 @@
 import { DarkTheme, DefaultTheme, ThemeProvider, type Theme } from '@react-navigation/native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useColorScheme } from 'react-native';
+import { useEffect } from 'react';
+import * as SystemUI from 'expo-system-ui';
 import { Colors } from '@/constants/theme';
 import { PushRegistration } from '@/components/push-registration';
+import { AppThemeProvider, useAppTheme } from '@/providers/theme-provider';
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
+  return <AppThemeProvider><ThemedRootLayout /></AppThemeProvider>;
+}
+
+function ThemedRootLayout() {
+  const { colorScheme } = useAppTheme();
   const colors = colorScheme === 'dark' ? Colors.dark : Colors.light;
   const navigationTheme: Theme = {
     ...(colorScheme === 'dark' ? DarkTheme : DefaultTheme),
@@ -21,11 +27,15 @@ export default function RootLayout() {
     },
   };
 
+  useEffect(() => {
+    SystemUI.setBackgroundColorAsync(colors.background).catch(() => undefined);
+  }, [colors.background]);
+
   return (
     <ThemeProvider value={navigationTheme}>
       <PushRegistration />
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
-      <Stack screenOptions={{ headerShown: false }}>
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background }, animation: 'fade_from_bottom' }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="sign-in" options={{ presentation: 'modal' }} />
         <Stack.Screen name="onboarding" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />

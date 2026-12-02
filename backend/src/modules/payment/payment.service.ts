@@ -126,7 +126,7 @@ export const createCheckoutSession = async (
   userId: string,
   userEmail: string,
   orderItems: OrderItemInput[],
-): Promise<{ paymentUrl: string; paymentId: string; amount: number }> => {
+): Promise<{ paymentUrl: string; paymentId: string; sessionId: string; amount: number }> => {
   const reservation = await getPayableReservation(reservationId, userId);
   const { verifiedItems, deposit, serviceCharge, total } =
     await verifyOrderAndComputeTotal(orderItems, reservation.restaurantId);
@@ -198,7 +198,7 @@ export const createCheckoutSession = async (
     data: { holdExpiresAt: new Date(checkoutExpiresAt * 1000) },
   });
 
-  return { paymentUrl: session.url!, paymentId: payment.id, amount: total };
+  return { paymentUrl: session.url!, paymentId: payment.id, sessionId: session.id, amount: total };
 };
 
 /**

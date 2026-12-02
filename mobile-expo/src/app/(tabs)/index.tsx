@@ -1,15 +1,18 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Screen } from '@/components/screen';
 import { BookingJourney } from '@/components/booking-journey';
+import { ThemeSwitch } from '@/components/theme-switch';
 import { brand } from '@/constants/brand';
+import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { Reservation, Restaurant } from '@/types/mobile-types';
 
 export default function HomeScreen() {
+  const theme = useTheme();
   const { user } = useAuth();
   const [featured, setFeatured] = useState<Restaurant | null>(null);
   const [nextBooking, setNextBooking] = useState<Reservation | null>(null);
@@ -27,33 +30,35 @@ export default function HomeScreen() {
       .catch(() => {});
   }, []);
 
-  useEffect(() => {
-    if (!user) {
-      setNextBooking(null);
-      return;
-    }
+  useFocusEffect(
+    useCallback(() => {
+      if (!user) {
+        setNextBooking(null);
+        return;
+      }
 
-    let mounted = true;
-    const loadBooking = () => {
-      api<Reservation[]>('/api/reservations')
-        .then((items) => {
-          if (!mounted) return;
-          const active = items
-            .filter((item) => ['PENDING', 'MODIFIED', 'CONFIRMED', 'CHECKED_IN'].includes(item.status))
-            .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`))[0];
-          const waitingForReview = items.find((item) => item.status === 'COMPLETED' && !item.review);
-          setNextBooking(active || waitingForReview || null);
-        })
-        .catch(() => {});
-    };
+      let mounted = true;
+      const loadBooking = () => {
+        api<Reservation[]>('/api/reservations')
+          .then((items) => {
+            if (!mounted) return;
+            const active = items
+              .filter((item) => ['PENDING', 'MODIFIED', 'CONFIRMED', 'CHECKED_IN'].includes(item.status))
+              .sort((a, b) => `${a.date.slice(0, 10)}T${a.time}`.localeCompare(`${b.date.slice(0, 10)}T${b.time}`))[0];
+            const waitingForReview = items.find((item) => item.status === 'COMPLETED' && !item.review);
+            setNextBooking(active || waitingForReview || null);
+          })
+          .catch(() => {});
+      };
 
-    loadBooking();
-    const timer = setInterval(loadBooking, 20_000);
-    return () => {
-      mounted = false;
-      clearInterval(timer);
-    };
-  }, [user]);
+      loadBooking();
+      const timer = setInterval(loadBooking, 20_000);
+      return () => {
+        mounted = false;
+        clearInterval(timer);
+      };
+    }, [user]),
+  );
 
   const bookingAction = nextBooking
     ? nextBooking.payment?.status !== 'SUCCEEDED' && ['PENDING', 'MODIFIED', 'CONFIRMED'].includes(nextBooking.status)
@@ -79,49 +84,56 @@ export default function HomeScreen() {
 
   return (
     <Screen style={{ paddingHorizontal: 16 }}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 24 }}>
+      <View style={{ paddingBottom: 24 }}>
         {/* Top Header Bar */}
-        <View style={styles.topBar}>
+        <View style={[styles.topBar, { borderBottomColor: theme.border }]}>
           <View style={styles.logoRow}>
-            <View style={styles.logoIcon}>
-              <Ionicons name="restaurant-outline" size={20} color={brand.green} />
+            <View style={[styles.logoIcon, { backgroundColor: theme.backgroundElement }]}>
+              <Ionicons name="restaurant-outline" size={20} color={theme.primary} />
             </View>
-            <Text style={styles.brandName}>AgentDine</Text>
+            <View>
+              <Text style={[styles.brandName, { color: theme.primary }]}>AgentDine</Text>
+              <Text style={[styles.brandCaption, { color: theme.textSecondary }]}>DINING, BEAUTIFULLY PLANNED</Text>
+            </View>
           </View>
 
           {!user ? (
             <View style={styles.authButtons}>
+              <ThemeSwitch compact />
               <Pressable style={styles.signInBtn} onPress={() => router.push('/sign-in')}>
-                <Text style={styles.signInText}>Sign In</Text>
+                <Text style={[styles.signInText, { color: theme.text }]}>Sign In</Text>
               </Pressable>
-              <Pressable style={styles.getStartedBtn} onPress={() => router.push('/sign-in')}>
+              <Pressable style={[styles.getStartedBtn, { backgroundColor: theme.primary }]} onPress={() => router.push('/sign-in')}>
                 <Text style={styles.getStartedText}>Get Started</Text>
               </Pressable>
             </View>
           ) : (
-            <Pressable style={styles.userBadge} onPress={() => router.push('/(tabs)/profile')}>
-              <Text style={styles.userInitial}>{user.email?.[0].toUpperCase() || 'U'}</Text>
-            </Pressable>
+            <View style={styles.authButtons}>
+              <ThemeSwitch compact />
+              <Pressable style={[styles.userBadge, { backgroundColor: theme.primary }]} onPress={() => router.push('/(tabs)/profile')}>
+                <Text style={styles.userInitial}>{user.email?.[0].toUpperCase() || 'U'}</Text>
+              </Pressable>
+            </View>
           )}
         </View>
 
         {/* Greeting Pill */}
-        <View style={styles.greetingPill}>
-          <Ionicons name="sunny-outline" size={16} color={brand.coral} />
+        <View style={[styles.greetingPill, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <Ionicons name={hour >= 18 || hour < 6 ? 'moon-outline' : 'sunny-outline'} size={16} color={theme.accent} />
           <View>
-            <Text style={styles.greetingTitle}>{greeting}</Text>
-            <Text style={styles.greetingSubtitle}>Ready to find your table?</Text>
+            <Text style={[styles.greetingTitle, { color: theme.text }]}>{greeting}</Text>
+            <Text style={[styles.greetingSubtitle, { color: theme.textSecondary }]}>Ready to find your table?</Text>
           </View>
         </View>
 
         {nextBooking && bookingAction && (
-          <Pressable style={styles.bookingCard} onPress={() => router.push('/(tabs)/reservations')}>
+          <Pressable style={[styles.bookingCard, { backgroundColor: theme.card, borderColor: theme.border }]} onPress={() => router.push('/(tabs)/reservations')}>
             <View style={styles.bookingAccent} />
             <View style={styles.bookingTopRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.bookingEyebrow}>YOUR NEXT BOOKING</Text>
-                <Text style={styles.bookingRestaurant}>{nextBooking.restaurant.name}</Text>
-                <Text style={styles.bookingMeta}>
+                <Text style={[styles.bookingRestaurant, { color: theme.text }]}>{nextBooking.restaurant.name}</Text>
+                <Text style={[styles.bookingMeta, { color: theme.textSecondary }]}>
                   {nextBooking.date.slice(0, 10)} · {nextBooking.time} · {nextBooking.partySize} guests
                 </Text>
               </View>
@@ -154,14 +166,14 @@ export default function HomeScreen() {
             <Text style={styles.tagText}>Good food. Great company.</Text>
           </View>
 
-          <Text style={styles.heroTitle}>Find your next favourite table.</Text>
-          <Text style={styles.heroCopy}>
+          <Text style={[styles.heroTitle, { color: theme.text }]}>Find your next <Text style={{ color: theme.primary, fontStyle: 'italic' }}>favourite table.</Text></Text>
+          <Text style={[styles.heroCopy, { color: theme.textSecondary }]}>
             Discover trusted restaurants, compare menus, check availability, and reserve a memorable table in minutes.
           </Text>
 
           <View style={styles.heroActions}>
             <Pressable
-              style={styles.explorePrimaryBtn}
+              style={[styles.explorePrimaryBtn, { backgroundColor: theme.primary }]}
               onPress={() => router.push('/(tabs)/explore')}
             >
               <Text style={styles.explorePrimaryText}>Explore restaurants</Text>
@@ -169,24 +181,24 @@ export default function HomeScreen() {
             </Pressable>
 
             <Pressable
-              style={styles.findNearBtn}
+              style={[styles.findNearBtn, { backgroundColor: theme.card, borderColor: theme.border }]}
               onPress={() => router.push({ pathname: '/(tabs)/explore', params: { nearby: '1' } })}
             >
-              <Ionicons name="compass-outline" size={16} color={brand.ink} />
-              <Text style={styles.findNearText}>Find near me</Text>
+              <Ionicons name="compass-outline" size={16} color={theme.text} />
+              <Text style={[styles.findNearText, { color: theme.text }]}>Find near me</Text>
             </Pressable>
           </View>
 
           <View style={styles.bulletsRow}>
-            <Text style={styles.bulletText}>✓ 20+ restaurants</Text>
-            <Text style={styles.bulletText}>✓ Instant reservations</Text>
-            <Text style={styles.bulletText}>✓ Verified reviews</Text>
+            <Text style={[styles.bulletText, { color: theme.textSecondary }]}>✓ 20+ restaurants</Text>
+            <Text style={[styles.bulletText, { color: theme.textSecondary }]}>✓ Instant reservations</Text>
+            <Text style={[styles.bulletText, { color: theme.textSecondary }]}>✓ Verified reviews</Text>
           </View>
         </View>
 
         {/* Featured Tonight Card */}
         {featured && (
-          <View style={styles.featuredCard}>
+          <View style={[styles.featuredCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
             <View style={styles.featuredImageContainer}>
               {featured.coverImageUrl || featured.imageUrls?.[0] ? (
                 <Image
@@ -215,11 +227,11 @@ export default function HomeScreen() {
               <Text style={styles.featuredCuisine}>
                 {(featured.cuisineTypes || []).join(', ') || 'THAI'}
               </Text>
-              <Text style={styles.featuredName}>{featured.name}</Text>
-              <Text style={styles.featuredMeta}>
+              <Text style={[styles.featuredName, { color: theme.text }]}>{featured.name}</Text>
+              <Text style={[styles.featuredMeta, { color: theme.textSecondary }]}>
                 📍 {featured.area} · {featured.priceRange} · {featured.totalReviews} reviews
               </Text>
-              <Text style={styles.featuredDesc} numberOfLines={3}>
+              <Text style={[styles.featuredDesc, { color: theme.textSecondary }]} numberOfLines={3}>
                 {featured.description || 'Authentic flavours with curated dishes and warm ambience.'}
               </Text>
 
@@ -234,47 +246,47 @@ export default function HomeScreen() {
         )}
 
         {/* Quick Actions List */}
-        <Text style={styles.sectionHeading}>Make tonight easy</Text>
+        <Text style={[styles.sectionHeading, { color: theme.text }]}>Make tonight easy</Text>
         <View style={styles.actionList}>
-          <Pressable style={styles.actionCard} onPress={() => router.push('/(tabs)/explore')}>
-            <View style={styles.actionIcon}>
-              <Ionicons name="compass-outline" size={22} color={brand.green} />
+          <Pressable style={[styles.actionCard, { backgroundColor: theme.card, borderColor: theme.border }]} onPress={() => router.push('/(tabs)/explore')}>
+            <View style={[styles.actionIcon, { backgroundColor: theme.backgroundElement }]}>
+              <Ionicons name="compass-outline" size={22} color={theme.primary} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.actionTitle}>Explore</Text>
-              <Text style={styles.actionDesc}>Browse menus and availability</Text>
+              <Text style={[styles.actionTitle, { color: theme.text }]}>Explore</Text>
+              <Text style={[styles.actionDesc, { color: theme.textSecondary }]}>Browse menus and availability</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color={brand.muted} />
           </Pressable>
 
-          <Pressable style={styles.actionCard} onPress={() => handleProtectedAction('/(tabs)/chat')}>
-            <View style={styles.actionIcon}>
-              <Ionicons name="chatbubble-ellipses-outline" size={22} color={brand.green} />
+          <Pressable style={[styles.actionCard, { backgroundColor: theme.card, borderColor: theme.border }]} onPress={() => handleProtectedAction('/(tabs)/chat')}>
+            <View style={[styles.actionIcon, { backgroundColor: theme.backgroundElement }]}>
+              <Ionicons name="chatbubble-ellipses-outline" size={22} color={theme.primary} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.actionTitle}>Ask AI Assistant</Text>
-              <Text style={styles.actionDesc}>Personalized meal recommendations</Text>
+              <Text style={[styles.actionTitle, { color: theme.text }]}>Ask AI Assistant</Text>
+              <Text style={[styles.actionDesc, { color: theme.textSecondary }]}>Personalized meal recommendations</Text>
             </View>
             {!user && <Text style={styles.lockBadge}>Login required</Text>}
             <Ionicons name="chevron-forward" size={18} color={brand.muted} />
           </Pressable>
 
           <Pressable
-            style={styles.actionCard}
+            style={[styles.actionCard, { backgroundColor: theme.card, borderColor: theme.border }]}
             onPress={() => handleProtectedAction('/(tabs)/reservations')}
           >
-            <View style={styles.actionIcon}>
-              <Ionicons name="calendar-outline" size={22} color={brand.green} />
+            <View style={[styles.actionIcon, { backgroundColor: theme.backgroundElement }]}>
+              <Ionicons name="calendar-outline" size={22} color={theme.primary} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.actionTitle}>My Bookings</Text>
-              <Text style={styles.actionDesc}>Manage active table reservations</Text>
+              <Text style={[styles.actionTitle, { color: theme.text }]}>My Bookings</Text>
+              <Text style={[styles.actionDesc, { color: theme.textSecondary }]}>Manage active table reservations</Text>
             </View>
             {!user && <Text style={styles.lockBadge}>Login required</Text>}
             <Ionicons name="chevron-forward" size={18} color={brand.muted} />
           </Pressable>
         </View>
-      </ScrollView>
+      </View>
     </Screen>
   );
 }
@@ -299,6 +311,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   brandName: { fontSize: 22, fontWeight: '800', color: brand.green, letterSpacing: -0.5 },
+  brandCaption: { fontSize: 6.5, fontWeight: '900', letterSpacing: 1.05, marginTop: -1 },
   authButtons: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   signInBtn: { paddingVertical: 6, paddingHorizontal: 12 },
   signInText: { color: brand.ink, fontWeight: '700', fontSize: 13 },

@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { Restaurant } from '@/types/mobile-types';
 
 import { useAuth } from '@/lib/auth';
+import { useTheme } from '@/hooks/use-theme';
 
 type RestaurantListResponse = { data: Restaurant[]; total: number; page: number; limit: number };
 
@@ -22,6 +23,7 @@ const PRICE_MAP: Record<string, string> = {
 };
 
 export default function ExploreScreen() {
+  const theme = useTheme();
   const { user } = useAuth();
   const { nearby } = useLocalSearchParams<{ nearby?: string }>();
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
@@ -130,44 +132,45 @@ export default function ExploreScreen() {
 
   return (
     <Screen style={{ paddingHorizontal: 16 }}>
-      <Text style={styles.eyebrow}>DISCOVER & RESERVE</Text>
-      <Text style={styles.title}>Where will you dine?</Text>
+      <Text style={[styles.eyebrow, { color: theme.accent }]}>CURATED FOR YOU</Text>
+      <Text style={[styles.title, { color: theme.text }]}>Discover your next table</Text>
+      <Text style={[styles.intro, { color: theme.textSecondary }]}>Handpicked restaurants, live availability, and memorable menus.</Text>
 
       {/* Search Input */}
-      <View style={styles.search}>
-        <Ionicons name="search-outline" size={20} color={brand.muted} />
+      <View style={[styles.search, { backgroundColor: theme.card, borderColor: theme.border }]}>
+        <Ionicons name="search-outline" size={20} color={theme.textSecondary} />
         <TextInput
           value={query}
           onChangeText={setQuery}
           placeholder="Search restaurant, cuisine, or area..."
-          placeholderTextColor={brand.muted}
-          style={styles.input}
+          placeholderTextColor={theme.textSecondary}
+          style={[styles.input, { color: theme.text }]}
         />
         {query.length > 0 && (
           <Pressable onPress={() => setQuery('')}>
-            <Ionicons name="close-circle" size={18} color={brand.muted} />
+            <Ionicons name="close-circle" size={18} color={theme.textSecondary} />
           </Pressable>
         )}
       </View>
 
       <Pressable
-        style={[styles.nearbyButton, nearbyActive && styles.nearbyButtonActive]}
+        style={[styles.nearbyButton, { borderColor: theme.primary }, nearbyActive && { backgroundColor: theme.primary }]}
         onPress={nearbyActive ? clearNearby : findNearby}
         disabled={locating || loading}
       >
         {locating ? (
-          <ActivityIndicator size="small" color={nearbyActive ? '#FFFFFF' : brand.green} />
+          <ActivityIndicator size="small" color={nearbyActive ? theme.onPrimary : theme.primary} />
         ) : (
-          <Ionicons name={nearbyActive ? 'close-circle-outline' : 'navigate-outline'} size={18} color={nearbyActive ? '#FFFFFF' : brand.green} />
+          <Ionicons name={nearbyActive ? 'close-circle-outline' : 'navigate-outline'} size={18} color={nearbyActive ? theme.onPrimary : theme.primary} />
         )}
-        <Text style={[styles.nearbyButtonText, nearbyActive && styles.nearbyButtonTextActive]}>
+        <Text style={[styles.nearbyButtonText, { color: nearbyActive ? theme.onPrimary : theme.primary }]}>
           {locating ? 'Finding your location…' : nearbyActive ? 'Clear nearby results' : 'Find restaurants near me'}
         </Text>
       </Pressable>
 
       {locationError && <Text style={styles.locationError}>{locationError}</Text>}
       {nearbyActive && !loading && (
-        <Text style={styles.nearbySummary}>{visible.length} restaurant{visible.length === 1 ? '' : 's'} within 25 km, nearest first</Text>
+        <Text style={[styles.nearbySummary, { color: theme.textSecondary }]}>{visible.length} restaurant{visible.length === 1 ? '' : 's'} within 25 km, nearest first</Text>
       )}
 
       {/* Category Filter Pills */}
@@ -177,16 +180,16 @@ export default function ExploreScreen() {
           return (
             <Pressable
               key={filter}
-              style={[styles.filter, isActive && styles.activeFilter]}
+              style={[styles.filter, { backgroundColor: theme.card, borderColor: theme.border }, isActive && { backgroundColor: theme.primary, borderColor: theme.primary }]}
               onPress={() => setActiveFilter(filter)}
             >
-              <Text style={[styles.filterText, isActive && styles.activeFilterText]}>{filter}</Text>
+              <Text style={[styles.filterText, { color: isActive ? theme.onPrimary : theme.text }]}>{filter}</Text>
             </Pressable>
           );
         })}
       </ScrollView>
 
-      {loading && <ActivityIndicator color={brand.green} style={{ marginTop: 24 }} />}
+      {loading && <ActivityIndicator color={theme.primary} style={{ marginTop: 24 }} />}
       
       {error && (
         <View style={styles.error}>
@@ -208,7 +211,7 @@ export default function ExploreScreen() {
           return (
             <Pressable
               key={restaurant.id}
-              style={styles.card}
+              style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}
               onPress={() => router.push(`/restaurant/${restaurant.id}` as never)}
             >
               {cover ? (
@@ -222,7 +225,7 @@ export default function ExploreScreen() {
               <View style={styles.cardBody}>
                 <View style={styles.cardRow}>
                   <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Text style={styles.name}>{restaurant.name}</Text>
+                    <Text style={[styles.name, { color: theme.text }]}>{restaurant.name}</Text>
                     {restaurant.isVerified && (
                       <Ionicons name="checkmark-circle" size={17} color={brand.green} />
                     )}
@@ -233,16 +236,16 @@ export default function ExploreScreen() {
                 </View>
 
                 <View style={styles.metaRow}>
-                  <Text style={styles.metaText}>
+                  <Text style={[styles.metaText, { color: theme.textSecondary }]}>
                     {(restaurant.cuisineTypes || []).join(', ') || 'Dining'} · {restaurant.area}
                   </Text>
-                  <Text style={styles.priceTag}>
+                  <Text style={[styles.priceTag, { color: theme.text }]}>
                     {PRICE_MAP[restaurant.priceRange] || restaurant.priceRange}
                   </Text>
                 </View>
 
                 {restaurant.description && (
-                  <Text style={styles.description} numberOfLines={2}>
+                  <Text style={[styles.description, { color: theme.textSecondary }]} numberOfLines={2}>
                     {restaurant.description}
                   </Text>
                 )}
@@ -267,6 +270,7 @@ export default function ExploreScreen() {
 const styles = StyleSheet.create({
   eyebrow: { color: brand.coral, fontWeight: '800', letterSpacing: 1.4, fontSize: 12 },
   title: { fontSize: 28, color: brand.ink, fontWeight: '700', letterSpacing: -0.8, marginBottom: 12 },
+  intro: { fontSize: 13, lineHeight: 19, marginTop: -8, marginBottom: 5 },
   search: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,

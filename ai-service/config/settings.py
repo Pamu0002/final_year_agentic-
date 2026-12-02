@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     neo4j_uri: str = "bolt://neo4j:7687"
     neo4j_user: str = "neo4j"
     neo4j_password: str = "neo4j123"
+    neo4j_database: str = "neo4j"
 
     # Vertex AI / Gemini
     google_application_credentials: str = "/app/credentials/gcp-key.json"

@@ -1,6 +1,6 @@
 # AgentDine Expo mobile app (SDK 54)
 
-React Native / Expo customer app for AgentDine. It is separate from the existing Flutter application in `../mobile`. The app uses the same Express API, Firebase Authentication, PostgreSQL data, restaurant catalogue, reservations, and payment records as the web frontend.
+React Native / Expo customer app for AgentDine. The app uses the same Express API, Firebase Authentication, PostgreSQL data, restaurant catalogue, reservations, and payment records as the web frontend.
 
 ## Run with Expo Go
 
@@ -19,6 +19,14 @@ npx expo start --tunnel
 Scan the QR code with an Expo Go version compatible with SDK 54. `--tunnel` helps deliver the JavaScript bundle when local discovery does not work, but API requests still use `EXPO_PUBLIC_API_URL`. Use your PC's IPv4 address and allow ports 3000 and 8000 through the Windows firewall when testing from a physical phone.
 
 If an earlier install mixed SDK 54 and SDK 55 packages, remove `node_modules` and `package-lock.json`, run `npm install`, and then run `npx expo-doctor` again. Do not use `--force` or `--legacy-peer-deps` to hide incompatible native packages.
+
+## Google sign-in (optional)
+
+Email/password login and password reset work in Expo Go without Google OAuth client IDs. The Google button only appears when the current platform has its own client ID configured. It is hidden in Expo Go because OAuth redirects require an app-specific scheme and a development build.
+
+For Google sign-in, configure `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` for an iOS development build, `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID` for Android, or `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` for web. Use OAuth client IDs from the same Google/Firebase project, enable the Google provider in Firebase Authentication, and configure the appropriate redirect URI and app identifiers in Google Cloud. A Firebase API key or service-account key is not an OAuth client ID. Restart Metro with `npx expo start --clear` after changing `.env`.
+
+See [Expo OAuth setup](https://docs.expo.dev/guides/authentication/) and [Google authentication](https://docs.expo.dev/guides/google-authentication/) for development-build requirements.
 
 ## Security
 

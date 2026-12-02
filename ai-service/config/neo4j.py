@@ -15,7 +15,7 @@ def get_driver():
 
 
 def get_session():
-    return get_driver().session()
+    return get_driver().session(database=settings.neo4j_database)
 
 
 def close_driver():
