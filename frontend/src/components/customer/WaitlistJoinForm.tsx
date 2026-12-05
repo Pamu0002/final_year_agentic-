@@ -20,10 +20,25 @@ export function WaitlistJoinForm({ restaurantId, restaurantName }: Props) {
   const [joined, setJoined] = useState<{ position: number } | null>(null);
   const [error, setError] = useState("");
 
-  const today = new Date().toISOString().split("T")[0];
+  const nowParts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Colombo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+  const part = (type: Intl.DateTimeFormatPartTypes) => nowParts.find((p) => p.type === type)?.value ?? "";
+  const today = `${part("year")}-${part("month")}-${part("day")}`;
+  const currentTime = `${part("hour")}:${part("minute")}`;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!date || date < today || (date === today && time <= currentTime)) {
+      setError("Please choose an upcoming date and future time.");
+      return;
+    }
     setLoading(true);
     setError("");
     const res = await fetch("/api/proxy/waitlist", {

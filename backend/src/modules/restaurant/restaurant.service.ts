@@ -8,7 +8,7 @@ import type {
   UpdateRestaurantBodySchema,
   ReviewQuerySchema,
 } from "./restaurant.schema.js";
-import { ACTIVE_CAPACITY_STATUSES, getMatchingClosure, getOpeningTimeSlots } from "../reservation/availability.js";
+import { ACTIVE_CAPACITY_STATUSES, getMatchingClosure, getOpeningTimeSlots, isPastSlotInColombo } from "../reservation/availability.js";
 import { RESERVATION_DEPOSIT_LKR } from "../../config/payments.js";
 
 export type RestaurantFilters = Partial<z.infer<typeof RestaurantQuerySchema>>;
@@ -252,7 +252,8 @@ export const getSlotCapacity = async (restaurantId: string, date: string, partyS
     const maxCapacity = override?.capacity ?? baseCapacity;
     const remainingSeats = Math.max(0, maxCapacity - bookedSeats);
     const closure = getMatchingClosure(closures, time);
-    const isBlocked = Boolean(closure || override?.isBlocked);
+    const isPast = isPastSlotInColombo(date, time, now);
+    const isBlocked = Boolean(isPast || closure || override?.isBlocked);
     return {
       time,
       bookedSeats,
@@ -260,7 +261,10 @@ export const getSlotCapacity = async (restaurantId: string, date: string, partyS
       maxCapacity,
       available: !isBlocked && remainingSeats >= needed,
       isBlocked,
-      reason: closure?.reason ?? override?.note ?? (isBlocked ? "Unavailable" : null),
+      isPast,
+      reason: isPast
+        ? "Time has passed"
+        : closure?.reason ?? override?.note ?? (isBlocked ? "Unavailable" : null),
     };
   });
 };

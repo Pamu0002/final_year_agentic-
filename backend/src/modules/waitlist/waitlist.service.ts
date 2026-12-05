@@ -1,5 +1,6 @@
 import { prisma } from "../../../lib/db.js";
 import { createNotification } from "../../../lib/notifications.js";
+import { isPastSlotInColombo } from "../reservation/availability.js";
 
 interface JoinWaitlistInput {
   restaurantId: string;
@@ -9,6 +10,9 @@ interface JoinWaitlistInput {
 }
 
 export const joinWaitlist = async (userId: string, input: JoinWaitlistInput) => {
+  if (isPastSlotInColombo(input.date, input.time)) {
+    throw Object.assign(new Error("Choose a future date and time to join the waitlist"), { status: 409 });
+  }
   const existing = await prisma.waitlist.findFirst({
     where: {
       userId,

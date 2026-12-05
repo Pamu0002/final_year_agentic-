@@ -6,9 +6,12 @@ import { StatGrid } from "@/components/admin/StatGrid";
 import { DashboardAlerts } from "@/components/admin/DashboardAlerts";
 import { RecentReservations } from "@/components/admin/RecentReservations";
 
+export const dynamic = "force-dynamic";
+
 interface AdminStats {
   totalUsers: number;
   totalRestaurants: number;
+  totalReservations: number;
   activeReservations: number;
   totalRevenue: number;
   totalPayments: number;
@@ -71,8 +74,9 @@ export default async function AdminDashboardPage() {
             icon="building"
           />
           <StatCard
-            label="Active Reservations"
-            value={stats.activeReservations.toLocaleString()}
+            label="Total Reservations"
+            value={(stats.totalReservations ?? stats.activeReservations).toLocaleString()}
+            subtitle={`${stats.activeReservations.toLocaleString()} active`}
             icon="calendar"
             accent="green"
           />

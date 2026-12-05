@@ -451,6 +451,18 @@ export const setAvailabilityForDate = async (
   }
 
   const dateValue = new Date(date);
+  const currentSlots = await getSlotCapacity(restaurant.id, date);
+  const bookedByTime = new Map((currentSlots ?? []).map((slot) => [slot.time, slot.bookedSeats]));
+  for (const slot of slots) {
+    const booked = bookedByTime.get(slot.time) ?? 0;
+    if (!slot.isBlocked && slot.available && slot.capacity < booked) {
+      throw Object.assign(
+        new Error(`Capacity for ${slot.time} cannot be lower than already booked seats (${booked})`),
+        { status: 409 },
+      );
+    }
+  }
+
   await prisma.$transaction(async (tx) => {
     await tx.restaurantSlotOverride.deleteMany({
       where: { restaurantId: restaurant.id, date: dateValue },

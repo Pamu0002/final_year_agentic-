@@ -19,9 +19,15 @@ import { Trash2 } from "lucide-react";
 interface DeleteRestaurantButtonProps {
   id: string;
   name: string;
+  /** Target path to navigate to after deleting. Pass null to stay on the current list page and refresh it. */
+  redirectTo?: string | null;
 }
 
-export function DeleteRestaurantButton({ id, name }: DeleteRestaurantButtonProps) {
+export function DeleteRestaurantButton({
+  id,
+  name,
+  redirectTo = "/admin/restaurants",
+}: DeleteRestaurantButtonProps) {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
@@ -37,8 +43,11 @@ export function DeleteRestaurantButton({ id, name }: DeleteRestaurantButtonProps
         const data = await res.json().catch(() => ({}));
         throw new Error((data as { error?: string }).error ?? "Failed to delete restaurant");
       }
-      router.push("/admin/restaurants");
-      router.refresh();
+      if (redirectTo) {
+        router.replace(redirectTo);
+      } else {
+        router.refresh();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
       setDeleting(false);

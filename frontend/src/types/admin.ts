@@ -27,6 +27,8 @@ export interface AdminRestaurantDetail extends AdminRestaurant {
   website: string | null;
   openingHours: Record<string, string>;
   imageUrls: string[];
+  profileImageUrl?: string | null;
+  coverImageUrl?: string | null;
   reviews: AdminReview[];
   menuItems: MenuItem[];
 }

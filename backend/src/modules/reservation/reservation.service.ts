@@ -5,7 +5,7 @@ import { createNotification } from "../../../lib/notifications.js";
 import { CANCELLATION_REFUND_HOURS, RESERVATION_HOLD_MINUTES, RESTAURANT_CONFIRMATION_MINUTES } from "../../config/payments.js";
 import { refundReservationPayment, type RefundOutcome } from "../payment/refund.service.js";
 import { getCancellationEligibility } from "./cancellation-policy.js";
-import { ACTIVE_CAPACITY_STATUSES, getMatchingClosure, getOpeningTimeSlots } from "./availability.js";
+import { ACTIVE_CAPACITY_STATUSES, getMatchingClosure, getOpeningTimeSlots, isPastSlotInColombo } from "./availability.js";
 import type { z } from "zod";
 import type {
   CreateReservationBodySchema,
@@ -53,6 +53,9 @@ export const createReservation = async (
 ) => {
   const reservationDate = new Date(input.date);
   const now = new Date();
+  if (isPastSlotInColombo(input.date, input.time, now)) {
+    throw Object.assign(new Error("Choose a future reservation date and time"), { status: 409 });
+  }
   const holdExpiresAt = new Date(now.getTime() + RESERVATION_HOLD_MINUTES * 60_000);
 
   try {
@@ -81,9 +84,6 @@ export const createReservation = async (
       }
 
       const openingSlots = getOpeningTimeSlots(restaurant.openingHours, input.date);
-      if (!openingSlots.includes(input.time)) {
-        throw Object.assign(new Error("The restaurant is closed at this time"), { status: 409 });
-      }
 
       const [closures, override, duplicate, bookedSeatsAgg] = await Promise.all([
         tx.restaurantHoliday.findMany({
@@ -143,6 +143,10 @@ export const createReservation = async (
         }),
       ]);
 
+      const hasExplicitOpenOverride = Boolean(override && !override.isBlocked);
+      if (!openingSlots.includes(input.time) && !hasExplicitOpenOverride) {
+        throw Object.assign(new Error("The restaurant is closed at this time"), { status: 409 });
+      }
       const closure = getMatchingClosure(closures, input.time);
       if (closure) {
         throw Object.assign(
@@ -387,7 +391,8 @@ export const updateReservation = async (
       _sum: { partySize: true },
     }),
   ]);
-  if (!getOpeningTimeSlots(existing.restaurant.openingHours, nextDateText).includes(nextTime)) {
+  const hasExplicitOpenOverride = Boolean(override && !override.isBlocked);
+  if (!getOpeningTimeSlots(existing.restaurant.openingHours, nextDateText).includes(nextTime) && !hasExplicitOpenOverride) {
     throw Object.assign(new Error("The restaurant is closed at this time"), { status: 409 });
   }
   const closure = getMatchingClosure(closures, nextTime);

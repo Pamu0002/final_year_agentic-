@@ -1,9 +1,18 @@
+import { randomBytes } from "crypto";
 import { prisma } from "../../../lib/db.js";
 import { stripe } from "../../config/stripe.js";
 import { adminAuth } from "../../config/firebase.js";
 import { sendEmail } from "../../config/nodemailer.js";
 import type { z } from "zod";
 import type { UpdateRoleBodySchema } from "./admin.schema.js";
+
+function generateTempPassword(): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  const bytes = randomBytes(10);
+  let pwd = "";
+  for (let i = 0; i < 10; i++) pwd += chars[bytes[i] % chars.length];
+  return `${pwd}!9A`;
+}
 
 const parseMenuItems = <T extends { dietaryInfo: string }>(item: T) => ({
   ...item,
@@ -23,6 +32,7 @@ export const getDashboardStats = async () => {
   const [
     totalUsers,
     totalRestaurants,
+    totalReservations,
     activeReservations,
     totalPaymentsAgg,
     totalRevenueAgg,
@@ -30,7 +40,10 @@ export const getDashboardStats = async () => {
   ] = await Promise.all([
     prisma.user.count(),
     prisma.restaurant.count(),
-    prisma.reservation.count({ where: { status: { in: ["PENDING", "CONFIRMED"] } } }),
+    prisma.reservation.count(),
+    prisma.reservation.count({
+      where: { status: { in: ["PENDING", "CONFIRMED", "MODIFIED", "CHECKED_IN"] } },
+    }),
     prisma.payment.count(),
     prisma.payment.aggregate({
       _sum: { amount: true },
@@ -42,6 +55,7 @@ export const getDashboardStats = async () => {
   return {
     totalUsers,
     totalRestaurants,
+    totalReservations,
     activeReservations,
     totalPayments: totalPaymentsAgg,
     totalRevenue: totalRevenueAgg._sum.amount ?? 0,
@@ -87,7 +101,7 @@ export const getAllRestaurants = async (opts: RestaurantListOptions = {}) => {
 };
 
 export const getRestaurantById = async (id: string) => {
-  const r = await prisma.restaurant.findUniqueOrThrow({
+  const r = await prisma.restaurant.findUnique({
     where: { id },
     include: {
       admin: { select: { id: true, name: true, email: true } },
@@ -98,6 +112,7 @@ export const getRestaurantById = async (id: string) => {
       },
     },
   });
+  if (!r) throw Object.assign(new Error("Restaurant not found"), { status: 404 });
   return parseRestaurant(r);
 };
 
@@ -106,7 +121,15 @@ export const verifyRestaurant = async (id: string) => {
 };
 
 export const updateRestaurant = async (id: string, data: Record<string, unknown>) => {
-  return prisma.restaurant.update({ where: { id }, data });
+  const payload: Record<string, unknown> = { ...data };
+  if (Array.isArray(payload.cuisineTypes)) {
+    payload.cuisineTypes = JSON.stringify(payload.cuisineTypes);
+  }
+  if (Array.isArray(payload.imageUrls)) {
+    payload.imageUrls = JSON.stringify(payload.imageUrls);
+  }
+  const updated = await prisma.restaurant.update({ where: { id }, data: payload });
+  return parseRestaurant(updated);
 };
 
 export const toggleRestaurantActive = async (id: string, isActive: boolean) => {
@@ -124,56 +147,54 @@ export interface CreateRestaurantInput {
   priceRange: "BUDGET" | "MODERATE" | "EXPENSIVE" | "FINE_DINING";
   cuisineTypes?: string[];
   adminEmail?: string;
+  adminPassword?: string;
+  profileImageUrl?: string | null;
+  coverImageUrl?: string | null;
+  imageUrls?: string[];
+  openingHours?: Record<string, string>;
 }
 
 const FRONTEND_URL = process.env.FRONTEND_URL ?? `http://localhost:${process.env.FRONTEND_PORT ?? 3001}`;
 
-async function provisionRestaurantAdmin(email: string): Promise<string> {
-  // 1. Get or create Firebase Auth user
+async function provisionRestaurantAdmin(
+  email: string,
+  requestedPassword?: string,
+): Promise<{ adminId: string; password: string }> {
+  const password = requestedPassword?.trim() || generateTempPassword();
+
+  // 1. Get or create Firebase Auth user with the password
   let firebaseUid: string;
   try {
     const existing = await adminAuth.getUserByEmail(email);
+    await adminAuth.updateUser(existing.uid, { password, emailVerified: true });
     firebaseUid = existing.uid;
   } catch {
-    const created = await adminAuth.createUser({ email });
+    const created = await adminAuth.createUser({ email, password, emailVerified: true });
     firebaseUid = created.uid;
   }
 
   // 2. Upsert Prisma user — ensure they have RESTAURANT_ADMIN role
   const dbUser = await prisma.user.upsert({
-    where: { firebaseUid },
-    create: { firebaseUid, email, role: "RESTAURANT_ADMIN" },
-    update: { role: "RESTAURANT_ADMIN" },
+    where: { email },
+    create: { firebaseUid, email, role: "RESTAURANT_ADMIN", isActive: true },
+    update: { firebaseUid, role: "RESTAURANT_ADMIN", isActive: true },
   });
 
-  // 3. Generate Firebase password-reset link so they can set their password
-  const resetLink = await adminAuth.generatePasswordResetLink(email, {
-    url: `${FRONTEND_URL}/login`,
-  });
-
-  // 4. Send setup email (non-fatal)
+  // 3. Send setup email (non-fatal)
   sendEmail(
     email,
-    "You've been set up as a Restaurant Administrator",
+    "Your AgentDine Restaurant Administrator Account",
     `
     <div style="font-family:sans-serif;max-width:600px;margin:0 auto;">
-      <h2 style="color:#1a1a1a;">Welcome to Pamudi Restaurant Platform</h2>
-      <p>A restaurant profile has been created for you on our platform. You have been assigned the role of <strong>Restaurant Administrator</strong>.</p>
-      <p>To get started, please set up your account password by clicking the button below:</p>
-      <p style="margin:32px 0;">
-        <a href="${resetLink}"
-           style="background:#0f172a;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:600;">
-          Set Up My Password
-        </a>
-      </p>
-      <p style="color:#6b7280;font-size:13px;">This link expires in 1 hour. If you did not expect this email, you can safely ignore it.</p>
-      <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0;" />
-      <p style="color:#6b7280;font-size:12px;">Once your password is set, log in at <a href="${FRONTEND_URL}/login">${FRONTEND_URL}/login</a> to manage your restaurant, menu, reservations, and more.</p>
+      <h2 style="color:#1a1a1a;">Welcome to AgentDine</h2>
+      <p>A restaurant profile has been created for you as a <strong>Restaurant Administrator</strong>.</p>
+      <p><strong>Email:</strong> ${email}<br/><strong>Password:</strong> ${password}</p>
+      <p style="color:#6b7280;font-size:12px;">Log in at <a href="${FRONTEND_URL}/login">${FRONTEND_URL}/login</a> to manage your restaurant, images, menu, availability, and reservations.</p>
     </div>
     `,
   ).catch((err) => console.error("Restaurant admin setup email failed (non-fatal):", err));
 
-  return dbUser.id;
+  return { adminId: dbUser.id, password };
 }
 
 export const createRestaurant = async (
@@ -181,9 +202,12 @@ export const createRestaurant = async (
   creatingAdminId: string,
 ) => {
   let adminId = creatingAdminId;
+  let generatedCredentials: { email: string; password: string } | undefined;
 
-  if (data.adminEmail) {
-    adminId = await provisionRestaurantAdmin(data.adminEmail);
+  if (data.adminEmail?.trim()) {
+    const provisioned = await provisionRestaurantAdmin(data.adminEmail.trim(), data.adminPassword);
+    adminId = provisioned.adminId;
+    generatedCredentials = { email: data.adminEmail.trim(), password: provisioned.password };
   }
 
   const r = await prisma.restaurant.create({
@@ -197,26 +221,41 @@ export const createRestaurant = async (
       website: data.website,
       priceRange: data.priceRange,
       cuisineTypes: JSON.stringify(data.cuisineTypes ?? []),
-      imageUrls: JSON.stringify([]),
-      openingHours: {},
+      imageUrls: JSON.stringify(data.imageUrls ?? []),
+      profileImageUrl: data.profileImageUrl ?? null,
+      coverImageUrl: data.coverImageUrl ?? null,
+      openingHours: data.openingHours ?? {},
       adminId,
     },
     include: { admin: { select: { id: true, name: true, email: true } } },
   });
-  return parseRestaurant(r);
+  return {
+    ...parseRestaurant(r),
+    ...(generatedCredentials ? { generatedCredentials } : {}),
+  };
 };
 
 export const deleteRestaurant = async (id: string) => {
+  const existing = await prisma.restaurant.findUnique({ where: { id }, select: { id: true } });
+  if (!existing) throw Object.assign(new Error("Restaurant not found"), { status: 404 });
+
   await prisma.$transaction([
-    prisma.reviewReply.deleteMany({ where: { review: { restaurantId: id } } }),
+    prisma.reviewReply.deleteMany({
+      where: { OR: [{ restaurantId: id }, { review: { restaurantId: id } }] },
+    }),
+    prisma.promotionMenuItem.deleteMany({
+      where: { OR: [{ promotion: { restaurantId: id } }, { menuItem: { restaurantId: id } }] },
+    }),
     prisma.payment.deleteMany({ where: { reservation: { restaurantId: id } } }),
     prisma.review.deleteMany({ where: { restaurantId: id } }),
     prisma.reservation.deleteMany({ where: { restaurantId: id } }),
+    prisma.promotion.deleteMany({ where: { restaurantId: id } }),
     prisma.menuItem.deleteMany({ where: { restaurantId: id } }),
     prisma.favorite.deleteMany({ where: { restaurantId: id } }),
     prisma.waitlist.deleteMany({ where: { restaurantId: id } }),
-    prisma.promotion.deleteMany({ where: { restaurantId: id } }),
     prisma.restaurantHoliday.deleteMany({ where: { restaurantId: id } }),
+    prisma.restaurantTable.deleteMany({ where: { restaurantId: id } }),
+    prisma.restaurantSlotOverride.deleteMany({ where: { restaurantId: id } }),
     prisma.complaint.deleteMany({ where: { restaurantId: id } }),
     prisma.restaurant.delete({ where: { id } }),
   ]);

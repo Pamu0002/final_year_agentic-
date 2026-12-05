@@ -20,6 +20,17 @@ import {
   Clock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { TimeGreeting } from "@/components/TimeGreeting";
@@ -122,15 +133,36 @@ export function CustomerNav({ name, email }: CustomerNavProps) {
         <span className="hidden xl:block text-sm font-medium text-muted-foreground truncate max-w-[140px]">
           {name ?? email}
         </span>
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={handleLogout}
-          title="Sign out"
-          className="rounded-xl hover:bg-destructive/10 hover:text-destructive transition-all hover:scale-105"
-        >
-          <LogOut className="h-4 w-4" />
-        </Button>
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              title="Sign out"
+              aria-label="Sign out"
+              className="rounded-xl hover:bg-destructive/10 hover:text-destructive transition-all hover:scale-105"
+            >
+              <LogOut className="h-4 w-4" />
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Sign out of AgentDine?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Are you sure you want to log out of your account? You will need to sign in again to manage bookings or chat.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={handleLogout}
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              >
+                Yes, sign out
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     </header>
   );

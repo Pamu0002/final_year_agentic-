@@ -36,6 +36,7 @@ export type StatIconName = keyof typeof ICON_MAP;
 interface StatCardProps {
   label: string;
   value: string | number;
+  subtitle?: string;
   icon: LucideIcon | StatIconName;
   trend?: { value: string; up: boolean };
   accent?: "default" | "green" | "orange" | "red" | "blue";
@@ -147,6 +148,7 @@ const cardVariant = {
 export function StatCard({
   label,
   value,
+  subtitle,
   icon,
   trend,
   accent = "default",
@@ -192,6 +194,9 @@ export function StatCard({
               <p className="truncate text-3xl font-semibold tracking-tight text-foreground tabular-nums">
                 {inView ? formatLikeOriginal(value, animated) : "0"}
               </p>
+              {subtitle && (
+                <p className="text-xs font-medium text-muted-foreground">{subtitle}</p>
+              )}
               {trend && (
                 <p
                   className={cn(

@@ -22,10 +22,11 @@ interface SlotCapacity {
   remainingSeats: number;
   available: boolean;
   isBlocked?: boolean;
+  isPast?: boolean;
   reason?: string | null;
 }
 
-interface MenuItem {
+export interface BookMenuItem {
   id: string;
   name: string;
   description?: string | null;
@@ -35,7 +36,7 @@ interface MenuItem {
   isAvailable: boolean;
 }
 
-interface CartItem {
+export interface CartItem {
   menuItemId: string;
   name: string;
   price: number;
@@ -49,34 +50,54 @@ interface Props {
   totalSeats?: number | null;
   isActive: boolean;
   defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  initialCart?: CartItem[];
+  onCartCleared?: () => void;
   reservationDeposit?: number;
   initialDate: string;
   triggerLabel?: string;
   triggerClassName?: string;
+  hideTrigger?: boolean;
 }
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
 const SERVICE_CHARGE_RATE = 0.10;
 
-function pad(n: number) { return String(n).padStart(2, "0"); }
-
-function defaultSlots(): string[] {
-  const slots: string[] = [];
-  for (let h = 9; h <= 21; h++) {
-    slots.push(`${pad(h)}:00`);
-    slots.push(`${pad(h)}:30`);
+function buildCartMap(items?: CartItem[]): Map<string, CartItem> {
+  const map = new Map<string, CartItem>();
+  if (items) {
+    for (const item of items) {
+      if (item.quantity > 0) map.set(item.menuItemId, { ...item });
+    }
   }
-  return slots;
+  return map;
+}
+
+function getColomboNowTime(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Colombo",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+  const h = parts.find((p) => p.type === "hour")?.value ?? "00";
+  const m = parts.find((p) => p.type === "minute")?.value ?? "00";
+  return `${h}:${m}`;
 }
 
 // ── Main component ─────────────────────────────────────────────────────────────
 
 export function BookTableDialog({
   restaurantId, restaurantName, totalSeats, isActive, defaultOpen = false,
+  open: controlledOpen, onOpenChange: controlledOnOpenChange,
+  initialCart, onCartCleared,
   reservationDeposit = 1000, initialDate, triggerLabel = "Reserve a Table", triggerClassName,
+  hideTrigger = false,
 }: Props) {
-  const [open, setOpen] = useState(defaultOpen && isActive);
+  const [internalOpen, setInternalOpen] = useState(defaultOpen && isActive);
+  const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
   // Step 1 state
@@ -86,11 +107,12 @@ export function BookTableDialog({
   const [specialRequests, setSpecialRequests] = useState("");
   const [slotCapacity, setSlotCapacity] = useState<SlotCapacity[] | null>(null);
   const [loadingSlots, setLoadingSlots] = useState(defaultOpen && isActive);
+  const [slotsError, setSlotsError] = useState<string | null>(null);
 
   // Step 2 state
-  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [menuItems, setMenuItems] = useState<BookMenuItem[]>([]);
   const [loadingMenu, setLoadingMenu] = useState(false);
-  const [cart, setCart] = useState<Map<string, CartItem>>(new Map());
+  const [cart, setCart] = useState<Map<string, CartItem>>(() => buildCartMap(initialCart));
 
   // Step 3 / submission state
   const [submitting, setSubmitting] = useState(false);
@@ -98,22 +120,53 @@ export function BookTableDialog({
 
   const maxParty = totalSeats ?? 20;
 
-  // Fetch per-slot booked capacity when date changes
+  // Sync pre-selected menu cart whenever dialog opens with updated initialCart
+  useEffect(() => {
+    if (open && initialCart && initialCart.length > 0) {
+      setCart(buildCartMap(initialCart));
+    }
+  }, [open, initialCart]);
+
+  // Fetch per-slot live capacity when date, partySize, or open state changes
   useEffect(() => {
     if (!open || !date) return;
-    fetch(`/api/proxy/restaurants/${restaurantId}/slot-capacity?date=${date}`)
-      .then((r) => r.json())
-      .then((data: SlotCapacity[]) => {
-        setSlotCapacity(Array.isArray(data) ? data : null);
+    let active = true;
+    setLoadingSlots(true);
+    setSlotsError(null);
+    fetch(`/api/proxy/restaurants/${restaurantId}/slot-capacity?date=${encodeURIComponent(date)}&partySize=${partySize}`, {
+      cache: "no-store",
+    })
+      .then((r) => {
+        if (!r.ok) throw new Error("Failed to load available time slots");
+        return r.json();
       })
-      .catch(() => setSlotCapacity(null))
-      .finally(() => setLoadingSlots(false));
-  }, [date, open, restaurantId]);
+      .then((data: SlotCapacity[]) => {
+        if (!active) return;
+        const list = Array.isArray(data) ? data : [];
+        setSlotCapacity(list);
+        setTime((prevTime) => {
+          if (!prevTime) return "";
+          const match = list.find((s) => s.time === prevTime);
+          return match && match.available && !match.isBlocked && !match.isPast && match.remainingSeats >= partySize
+            ? prevTime
+            : "";
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setSlotCapacity([]);
+        setSlotsError("Could not load live availability. Please try again.");
+      })
+      .finally(() => {
+        if (active) setLoadingSlots(false);
+      });
+    return () => { active = false; };
+  }, [date, open, partySize, restaurantId]);
 
   const changePartySize = (nextSize: number) => {
     setPartySize(nextSize);
     const selectedCapacity = slotCapacity?.find((slot) => slot.time === time);
-    if (selectedCapacity && selectedCapacity.maxCapacity - selectedCapacity.bookedSeats < nextSize) {
+    if (selectedCapacity && selectedCapacity.remainingSeats < nextSize) {
       setTime("");
     }
   };
@@ -123,8 +176,8 @@ export function BookTableDialog({
     if (menuItems.length > 0) return;
     setLoadingMenu(true);
     try {
-      const res = await fetch(`/api/proxy/restaurants/${restaurantId}/menu`);
-      const data = await res.json() as MenuItem[];
+      const res = await fetch(`/api/proxy/restaurants/${restaurantId}/menu`, { cache: "no-store" });
+      const data = await res.json() as BookMenuItem[];
       setMenuItems(Array.isArray(data) ? data.filter((i) => i.isAvailable) : []);
     } catch {
       setMenuItems([]);
@@ -139,7 +192,7 @@ export function BookTableDialog({
   };
 
   // Cart helpers
-  const setQty = (item: MenuItem, qty: number) => {
+  const setQty = (item: BookMenuItem, qty: number) => {
     setCart((prev) => {
       const next = new Map(prev);
       if (qty <= 0) {
@@ -207,6 +260,7 @@ export function BookTableDialog({
       const { paymentUrl } = await payRes.json() as { paymentUrl: string; amount: number };
 
       // 3. Redirect to Stripe Checkout
+      onCartCleared?.();
       window.location.assign(paymentUrl);
     } catch (err) {
       if (pendingReservationId) {
@@ -224,23 +278,29 @@ export function BookTableDialog({
     setPartySize(2);
     setSpecialRequests("");
     setError(null);
+    setSlotsError(null);
     setSlotCapacity(null);
-    setCart(new Map());
+    setCart(buildCartMap(initialCart));
     setMenuItems([]);
   };
 
   const handleOpenChange = (v: boolean) => {
-    setOpen(v);
+    if (controlledOpen === undefined) setInternalOpen(v);
+    controlledOnOpenChange?.(v);
     if (v) {
       setSlotCapacity(null);
       setTime("");
       setLoadingSlots(true);
+      if (initialCart && initialCart.length > 0) {
+        setCart(buildCartMap(initialCart));
+      }
     } else {
       reset();
     }
   };
 
-  const timeSlots = slotCapacity ? slotCapacity.map((slot) => slot.time) : defaultSlots();
+  const colomboNowTime = date === initialDate ? getColomboNowTime() : "";
+  const timeSlots = slotCapacity ?? [];
 
   const contentClass = step === 1 ? "sm:max-w-[34rem]" : "sm:max-w-2xl";
 
@@ -252,13 +312,15 @@ export function BookTableDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger
-        disabled={!isActive}
-        className={cn(buttonVariants(), "w-full gap-2", triggerClassName)}
-      >
-        <CalendarDays className="h-4 w-4" />
-        {triggerLabel}
-      </DialogTrigger>
+      {!hideTrigger && (
+        <DialogTrigger
+          disabled={!isActive}
+          className={cn(buttonVariants(), "w-full gap-2", triggerClassName)}
+        >
+          <CalendarDays className="h-4 w-4" />
+          {triggerLabel}
+        </DialogTrigger>
+      )}
 
       <DialogContent className={`${contentClass} flex max-h-[92dvh] flex-col overflow-hidden rounded-[1.75rem] border-border/80 bg-background p-0 shadow-2xl`}>
 
@@ -332,7 +394,13 @@ export function BookTableDialog({
                 value={date}
                 min={initialDate}
                 onChange={(e) => {
-                  setDate(e.target.value);
+                  const next = e.target.value;
+                  if (next && next < initialDate) {
+                    setError("Past dates cannot be booked. Please select today or an upcoming date.");
+                    return;
+                  }
+                  setError(null);
+                  setDate(next);
                   setTime("");
                   setSlotCapacity(null);
                   setLoadingSlots(true);
@@ -357,19 +425,34 @@ export function BookTableDialog({
                     <div key={i} className="h-10 rounded-xl bg-muted animate-pulse" />
                   ))}
                 </div>
+              ) : slotsError ? (
+                <p className="rounded-xl border border-destructive/20 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                  {slotsError}
+                </p>
               ) : (
                 <div className="grid max-h-44 grid-cols-4 gap-2 overflow-y-auto pr-1">
-                  {timeSlots.map((t) => {
-                    const cap = slotCapacity?.find((s) => s.time === t);
-                    const full = cap ? !cap.available || cap.remainingSeats < partySize : false;
+                  {timeSlots.map((cap) => {
+                    const t = cap.time;
+                    const pastToday = Boolean(cap.isPast || (date === initialDate && t <= colomboNowTime));
+                    const unavailable = pastToday || !cap.available || Boolean(cap.isBlocked) || cap.remainingSeats < partySize;
+                    const statusHint = pastToday
+                      ? "Passed"
+                      : cap.isBlocked
+                        ? "Blocked"
+                        : cap.remainingSeats < partySize
+                          ? "Full"
+                          : cap.remainingSeats <= 5
+                            ? `${cap.remainingSeats} left`
+                            : null;
                     return (
                       <button
                         key={t}
                         type="button"
-                        disabled={full}
+                        disabled={unavailable}
+                        title={cap.reason ?? undefined}
                         onClick={() => { setTime(t); setError(null); }}
                         className={`min-h-10 rounded-xl border px-2 py-2 text-sm font-semibold tabular-nums transition-all
-                          ${full
+                          ${unavailable
                             ? "border-border/30 text-muted-foreground/40 cursor-not-allowed line-through"
                             : time === t
                               ? "border-primary bg-primary text-primary-foreground shadow-md shadow-primary/20"
@@ -377,15 +460,15 @@ export function BookTableDialog({
                           }`}
                       >
                         <span className="block">{t}</span>
-                        {cap && !full && cap.remainingSeats <= 5 && <span className="block text-[0.55rem] font-medium opacity-75">{cap.remainingSeats} seats left</span>}
+                        {statusHint && <span className="block text-[0.55rem] font-medium opacity-75">{statusHint}</span>}
                       </button>
                     );
                   })}
                 </div>
               )}
-              {!time && !loadingSlots && (
+              {!time && !loadingSlots && !slotsError && (
                 <p className="text-[10px] text-muted-foreground">
-                  {timeSlots.length === 0 ? "The restaurant is closed or has no available slots on this date." : "Select a time slot above"}
+                  {timeSlots.length === 0 ? "The restaurant is closed or has no available slots on this date." : "Select an available upcoming time slot above"}
                 </p>
               )}
             </div>

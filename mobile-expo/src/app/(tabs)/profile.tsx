@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Screen } from '@/components/screen';
 import { ThemeSwitch } from '@/components/theme-switch';
 import { useTheme } from '@/hooks/use-theme';
@@ -107,7 +107,15 @@ export default function ProfileScreen() {
               <Text style={styles.buttonText}>Sign in or create account</Text>
             </Pressable>
           ) : (
-            <Pressable style={styles.buttonOut} onPress={() => auth.signOut()}>
+            <Pressable
+              style={styles.buttonOut}
+              onPress={() =>
+                Alert.alert('Sign out?', 'Are you sure you want to log out of your account?', [
+                  { text: 'Cancel', style: 'cancel' },
+                  { text: 'Sign out', style: 'destructive', onPress: () => auth.signOut() },
+                ])
+              }
+            >
               <Text style={styles.buttonTextOut}>Sign out</Text>
             </Pressable>
           )}

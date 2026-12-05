@@ -1,11 +1,11 @@
 // UI-only redesign: Restyled availability slot manager with modern time pickers and save toasts
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Plus, Trash2, Save, Calendar, Clock, CheckCircle2 } from "lucide-react";
+import { Plus, Trash2, Save, Calendar, CheckCircle2, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface Slot {
@@ -18,22 +18,40 @@ interface Slot {
   note?: string | null;
 }
 
+function getTodayInColombo(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Colombo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const get = (t: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
 export function AvailabilityManager() {
-  const today = new Date().toISOString().split("T")[0];
+  const today = getTodayInColombo();
   const [date, setDate] = useState(today);
   const [slots, setSlots] = useState<Slot[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ text: string; isError?: boolean } | null>(null);
 
-  const fetchSlots = async () => {
+  const fetchSlots = async (targetDate = date) => {
+    if (!targetDate) return;
     setLoading(true);
-    const res = await fetch(`/api/proxy/restaurant-portal/availability/${date}`);
+    setMessage(null);
+    const res = await fetch(`/api/proxy/restaurant-portal/availability/${targetDate}`, { cache: "no-store" });
     if (res.ok) setSlots(await res.json() as Slot[]);
     setLoaded(true);
     setLoading(false);
   };
+
+  useEffect(() => {
+    fetchSlots(date);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [date]);
 
   const save = async () => {
     setSaving(true);
@@ -44,7 +62,12 @@ export function AvailabilityManager() {
       body: JSON.stringify({ slots }),
     });
     const body = await response.json().catch(() => ({})) as { error?: string };
-    setMessage(response.ok ? "Availability updated successfully." : body.error ?? "Could not save availability.");
+    setMessage(
+      response.ok
+        ? { text: "Availability updated successfully — customer booking slots are now synced." }
+        : { text: body.error ?? "Could not save availability.", isError: true },
+    );
+    if (response.ok) await fetchSlots(date);
     setSaving(false);
   };
 
@@ -60,10 +83,10 @@ export function AvailabilityManager() {
           <Label htmlFor="date" className="text-foreground flex items-center gap-1.5">
             <Calendar className="size-3.5 text-primary" /> Select Target Date
           </Label>
-          <Input id="date" type="date" value={date} onChange={(e) => { setDate(e.target.value); setLoaded(false); }} className="rounded-xl border-border/80" />
+          <Input id="date" type="date" min={today} value={date} onChange={(e) => { setDate(e.target.value); setLoaded(false); }} className="rounded-xl border-border/80" />
         </div>
-        <Button onClick={fetchSlots} disabled={loading} className="rounded-xl bg-primary hover:bg-primary text-white font-bold text-xs px-4 h-10 shadow-sm">
-          {loading ? "Loading…" : "Load Time Slots"}
+        <Button onClick={() => fetchSlots(date)} disabled={loading} className="rounded-xl bg-primary hover:bg-primary text-white font-bold text-xs px-4 h-10 shadow-sm">
+          {loading ? "Loading…" : "Reload Slots"}
         </Button>
       </div>
 
@@ -102,8 +125,8 @@ export function AvailabilityManager() {
             </Button>
           </div>
           {message && (
-            <p className="flex items-center gap-1.5 text-xs font-bold text-primary dark:text-[#D4B57D] mt-2">
-              <CheckCircle2 className="size-4" /> {message}
+            <p className={cn("flex items-center gap-1.5 text-xs font-bold mt-2", message.isError ? "text-destructive" : "text-primary dark:text-[#D4B57D]")}>
+              {message.isError ? <AlertCircle className="size-4" /> : <CheckCircle2 className="size-4" />} {message.text}
             </p>
           )}
         </div>

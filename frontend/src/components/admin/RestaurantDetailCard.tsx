@@ -1,14 +1,14 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { AdminRestaurantDetail } from "@/types/admin";
+import { normalizeOpeningHours } from "@/lib/opening-hours";
 
 interface RestaurantDetailCardProps {
   restaurant: AdminRestaurantDetail;
 }
 
-const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-
 export function RestaurantDetailCard({ restaurant }: RestaurantDetailCardProps) {
+  const schedule = normalizeOpeningHours(restaurant.openingHours);
+
   return (
     <div className="grid gap-6 md:grid-cols-2">
       <Card>
@@ -40,7 +40,7 @@ export function RestaurantDetailCard({ restaurant }: RestaurantDetailCardProps) 
             <div>
               <span className="font-medium text-muted-foreground">Website:</span>{" "}
               <a
-                href={restaurant.website}
+                href={/^https?:\/\//i.test(restaurant.website) ? restaurant.website : `https://${restaurant.website}`}
                 className="text-blue-600 underline"
                 target="_blank"
                 rel="noopener noreferrer"
@@ -57,13 +57,11 @@ export function RestaurantDetailCard({ restaurant }: RestaurantDetailCardProps) 
           <CardTitle className="text-base">Opening Hours</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
-          {DAYS.map((day) => (
-            <div key={day} className="flex justify-between capitalize">
-              <span className="font-medium text-muted-foreground">{day}</span>
-              <span>
-                {restaurant.openingHours[day] ?? (
-                  <span className="text-muted-foreground">Closed</span>
-                )}
+          {schedule.map((day) => (
+            <div key={day.key} className="flex justify-between">
+              <span className="font-medium text-muted-foreground">{day.label}</span>
+              <span className={day.closed ? "text-muted-foreground" : "font-medium"}>
+                {day.displayText}
               </span>
             </div>
           ))}

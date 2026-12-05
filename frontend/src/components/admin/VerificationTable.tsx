@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { Eye } from "lucide-react";
 import { VerifyRestaurantButton } from "./VerifyRestaurantButton";
+import { DeleteRestaurantButton } from "./DeleteRestaurantButton";
 import { AdminRestaurant } from "@/types/admin";
 
 interface VerificationTableProps {
@@ -66,6 +67,7 @@ export function VerificationTable({ restaurants }: VerificationTableProps) {
                     </Button>
                   </Link>
                   <VerifyRestaurantButton id={r.id} isVerified={r.isVerified} />
+                  <DeleteRestaurantButton id={r.id} name={r.name} redirectTo={null} />
                 </div>
               </TableCell>
             </TableRow>

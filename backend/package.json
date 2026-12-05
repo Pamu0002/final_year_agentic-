@@ -20,6 +20,7 @@
     "seed:admin": "tsx prisma/seed/seed-admin.ts",
     "seed:customer": "tsx prisma/seed/seed-customer.ts",
     "seed:restaurant-admin": "tsx prisma/seed/seed-restaurant-admin.ts",
+    "seed:all-restaurant-admins": "tsx prisma/seed/seed-all-restaurant-admins.ts",
     "graph:check": "tsx src/scripts/check-neo4j.ts",
     "graph:sync": "tsx src/scripts/sync-neo4j.ts",
     "assign:test-restaurant-admin": "node scripts/assign-test-restaurant-admin.mjs",

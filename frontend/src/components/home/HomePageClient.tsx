@@ -24,7 +24,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "Do I need an account to browse restaurants?",
-    a: "No. Anyone can explore restaurants, cuisines, menus, and reviews. You only need a free account when you want to reserve a table, save favourites, or manage bookings.",
+    a: "No. Anyone can explore restaurants, cuisines, menus, and reviews, and try up to 3 free AI chat attempts as a guest. After 3 attempts—or whenever you want to reserve a table, save favourites, or manage bookings—you will need to sign in with a free account.",
   },
   {
     q: "Can I change or cancel a reservation?",

@@ -2,9 +2,11 @@
 import { serverFetch } from "@/lib/server/api";
 import { Badge } from "@/components/ui/badge";
 import { RestaurantImageManager } from "@/components/restaurant-portal/RestaurantImageManager";
-import { Building2, Star, ShieldCheck, MapPin, Phone, Mail, Globe, Image as ImageIcon } from "lucide-react";
+import { PortalOpeningHoursForm } from "@/components/restaurant-portal/PortalOpeningHoursForm";
+import { Building2, Star, ShieldCheck, MapPin, Phone, Mail, Globe, Image as ImageIcon, Clock } from "lucide-react";
 import { PortalPageHeader } from "@/components/restaurant-portal/PortalPageHeader";
 import { cn } from "@/lib/utils";
+import type { RawOpeningHours } from "@/lib/opening-hours";
 
 interface MyRestaurant {
   id: string;
@@ -19,6 +21,7 @@ interface MyRestaurant {
   imageUrls: string[];
   profileImageUrl: string | null;
   coverImageUrl: string | null;
+  openingHours?: RawOpeningHours;
   priceRange: string;
   isActive: boolean;
   isVerified: boolean;
@@ -85,6 +88,19 @@ export default async function PortalProfilePage() {
           initialProfileImageUrl={r.profileImageUrl ?? null}
           initialCoverImageUrl={r.coverImageUrl ?? null}
         />
+      </div>
+
+      {/* Opening Hours */}
+      <div className="rounded-2xl border border-border/80 bg-card p-6 shadow-sm space-y-4">
+        <div>
+          <h2 className="font-heading text-xl font-bold text-foreground flex items-center gap-2">
+            <Clock className="size-5 text-primary" /> Opening Hours
+          </h2>
+          <p className="text-xs text-muted-foreground mt-1">
+            Set your weekly opening days and hours. Customer booking slots update automatically from this schedule.
+          </p>
+        </div>
+        <PortalOpeningHoursForm initialOpeningHours={r.openingHours} />
       </div>
 
       {/* Details */}

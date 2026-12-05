@@ -3,7 +3,9 @@ import { notFound } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { normalizeOpeningHours, OPENING_DAY_KEYS, type RawOpeningHours } from "@/lib/opening-hours";
 import {
   MapPin, Phone, Mail, Globe, Star, ArrowLeft,
   Map, Tag, Users, Clock, CheckCircle2, ChevronRight,
@@ -12,6 +14,7 @@ import {
 import { FavoriteButton } from "@/components/customer/FavoriteButton";
 import { WaitlistJoinForm } from "@/components/customer/WaitlistJoinForm";
 import { BookTableDialog } from "@/components/customer/BookTableDialog";
+import { RestaurantMenuCart } from "@/components/customer/RestaurantMenuCart";
 import { OpenChatButton } from "@/components/customer/OpenChatButton";
 
 // ── types ─────────────────────────────────────────────────────────────────────
@@ -55,11 +58,6 @@ const PRICE_LABEL: Record<string, string> = {
 const PRICE_FULL: Record<string, string> = {
   BUDGET: "Budget", MODERATE: "Moderate", EXPENSIVE: "Expensive", FINE_DINING: "Fine Dining",
 };
-const DAY_ORDER = ["monday","tuesday","wednesday","thursday","friday","saturday","sunday"];
-const DAY_LABEL: Record<string, string> = {
-  monday:"Monday", tuesday:"Tuesday", wednesday:"Wednesday", thursday:"Thursday",
-  friday:"Friday", saturday:"Saturday", sunday:"Sunday",
-};
 
 function getTodayInColombo(): string {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -87,90 +85,37 @@ function Stars({ rating, size = "sm" }: { rating: number; size?: "sm" | "md" }) 
 
 // ── sub-components ────────────────────────────────────────────────────────────
 
-function OpeningHoursSection({ hours }: { hours: OpeningHours }) {
-  const today = DAY_ORDER[new Date().getDay() === 0 ? 6 : new Date().getDay() - 1];
-  const entries = DAY_ORDER.map((d) => {
-    const val = hours[d];
-    if (!val || typeof val !== "object") return { day: d, label: DAY_LABEL[d], open: null, close: null, closed: true };
-    const h = val as OpeningHoursDay;
-    const isClosed = h.closed === true || h.isOpen === false;
-    return { day: d, label: DAY_LABEL[d], open: h.open ?? null, close: h.close ?? null, closed: isClosed };
-  });
+function OpeningHoursSection({ hours }: { hours: RawOpeningHours }) {
+  const todayIndex = new Date().getDay();
+  const todayKey = OPENING_DAY_KEYS[todayIndex === 0 ? 6 : todayIndex - 1];
+  const entries = normalizeOpeningHours(hours);
 
   return (
     <div className="space-y-1">
       {entries.map((e) => (
         <div
-          key={e.day}
+          key={e.key}
           className={`flex justify-between rounded-lg px-3 py-1.5 text-xs ${
-            e.day === today
+            e.key === todayKey
               ? "bg-primary/10 text-primary font-semibold"
               : "text-muted-foreground hover:bg-muted/40"
           }`}
         >
           <span className="flex items-center gap-1.5">
-            {e.day === today && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
+            {e.key === todayKey && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
             {e.label}
           </span>
-          <span>{e.closed ? "Closed" : `${e.open ?? "—"} – ${e.close ?? "—"}`}</span>
+          <span>{e.displayText}</span>
         </div>
       ))}
     </div>
   );
 }
 
-function MenuItemCard({ item, discountPercent }: { item: MenuItem; discountPercent?: number }) {
-  const discountedPrice = discountPercent
-    ? Math.round(item.price * (1 - discountPercent / 100))
-    : null;
-  return (
-    <div className={`group relative flex flex-col rounded-xl border bg-card overflow-hidden transition-colors hover:border-primary/30 ${!item.isAvailable ? "opacity-60" : ""}`}>
-      {/* Image */}
-      <div className="relative h-36 w-full bg-muted overflow-hidden shrink-0">
-        {item.imageUrl ? (
-          <Image
-            src={item.imageUrl}
-            alt={item.name}
-            fill
-            className="object-cover transition-transform duration-500 group-hover:scale-105"
-            unoptimized
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center text-4xl opacity-20 select-none">🍽️</div>
-        )}
-        {!item.isAvailable && (
-          <div className="absolute inset-0 flex items-center justify-center bg-background/70">
-            <span className="rounded-full bg-destructive/90 px-2.5 py-0.5 text-[10px] font-semibold text-white">
-              Unavailable
-            </span>
-          </div>
-        )}
-        {discountPercent && item.isAvailable && (
-          <span className="absolute left-2.5 top-2.5 rounded-full bg-terracotta px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white shadow-md">
-            {discountPercent}% off
-          </span>
-        )}
-      </div>
-
-      {/* Content */}
-      <div className="flex flex-col flex-1 p-3 gap-1">
-        <p className="text-sm font-semibold text-foreground leading-tight line-clamp-1">{item.name}</p>
-        {item.description && (
-          <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed flex-1">{item.description}</p>
-        )}
-        <div className="mt-1 flex flex-wrap items-baseline gap-2">
-          {discountedPrice != null ? (
-            <>
-              <span className="text-xs text-muted-foreground line-through">LKR {item.price.toLocaleString()}</span>
-              <span className="text-sm font-bold text-primary">LKR {discountedPrice.toLocaleString()}</span>
-            </>
-          ) : (
-            <span className="text-sm font-bold text-primary">LKR {item.price.toLocaleString()}</span>
-          )}
-        </div>
-      </div>
-    </div>
-  );
+function normalizeWebsiteUrl(raw: string | null | undefined): string | null {
+  if (!raw?.trim()) return null;
+  const trimmed = raw.trim();
+  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
 }
 
 // ── page ──────────────────────────────────────────────────────────────────────
@@ -199,11 +144,6 @@ export default async function RestaurantDetailPage({
     serverFetch<Promotion[]>(`restaurants/${id}/promotions`).catch(() => [] as Promotion[]),
   ]);
 
-  const byCategory = menuItems.reduce<Record<string, MenuItem[]>>((acc, item) => {
-    if (!acc[item.category]) acc[item.category] = [];
-    acc[item.category].push(item);
-    return acc;
-  }, {});
   const menuDiscounts = promotions.reduce<Record<string, number>>((discounts, promotion) => {
     if (!promotion.discountValue) return discounts;
     for (const item of promotion.menuItems) {
@@ -214,6 +154,7 @@ export default async function RestaurantDetailPage({
 
   const coverImage = restaurant.coverImageUrl ?? restaurant.imageUrls?.[0] ?? null;
   const profileImage = restaurant.profileImageUrl ?? null;
+  const websiteUrl = normalizeWebsiteUrl(restaurant.website);
   const mapsUrl = restaurant.latitude && restaurant.longitude
     ? `https://www.google.com/maps?q=${restaurant.latitude},${restaurant.longitude}`
     : `https://www.google.com/maps/search/${encodeURIComponent(restaurant.name + " " + restaurant.address)}`;
@@ -381,27 +322,16 @@ export default async function RestaurantDetailPage({
             )}
 
             {/* Menu */}
-            {Object.keys(byCategory).length > 0 && (
-              <section>
-                <SectionHeading title="Menu" count={menuItems.length} />
-                <div className="mt-3 space-y-6">
-                  {Object.entries(byCategory).map(([category, items]) => (
-                    <div key={category}>
-                      <div className="flex items-center gap-2 mb-3">
-                        <span className="text-xs font-bold uppercase tracking-widest text-muted-foreground">{category}</span>
-                        <div className="flex-1 h-px bg-border" />
-                        <span className="text-xs text-muted-foreground">{items.length} items</span>
-                      </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                        {items.map((item) => (
-                          <MenuItemCard key={item.id} item={item} discountPercent={menuDiscounts[item.id]} />
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
+            <RestaurantMenuCart
+              restaurantId={restaurant.id}
+              restaurantName={restaurant.name}
+              totalSeats={restaurant.totalSeats}
+              isActive={restaurant.isActive}
+              reservationDeposit={restaurant.reservationDeposit}
+              initialDate={today}
+              menuItems={menuItems}
+              menuDiscounts={menuDiscounts}
+            />
 
             {/* Reviews */}
             {reviewsData.data.length > 0 && (
@@ -489,20 +419,26 @@ export default async function RestaurantDetailPage({
 
               {/* Secondary links */}
               <div className="flex gap-2 pt-0.5">
-                {restaurant.website && (
-                  <Button asChild variant="ghost" className="flex-1 gap-1.5 text-xs" size="sm">
-                    <a href={restaurant.website} target="_blank" rel="noopener noreferrer">
-                      <Globe className="h-3.5 w-3.5" />
-                      Website
-                    </a>
-                  </Button>
-                )}
-                <Button asChild variant="ghost" className="flex-1 gap-1.5 text-xs" size="sm">
-                  <a href={mapsUrl} target="_blank" rel="noopener noreferrer">
-                    <Map className="h-3.5 w-3.5" />
-                    Directions
+                {websiteUrl && (
+                  <a
+                    href={websiteUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "flex-1 gap-1.5 text-xs")}
+                  >
+                    <Globe className="h-3.5 w-3.5" />
+                    Website
                   </a>
-                </Button>
+                )}
+                <a
+                  href={mapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "flex-1 gap-1.5 text-xs")}
+                >
+                  <Map className="h-3.5 w-3.5" />
+                  Directions
+                </a>
               </div>
               </div>
             </div>
