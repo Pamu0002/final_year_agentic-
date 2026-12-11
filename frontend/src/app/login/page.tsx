@@ -173,7 +173,9 @@ function LoginPageContent() {
     setError(null);
     setLoading(true);
     try {
-      const credential = await signInWithPopup(auth, new GoogleAuthProvider());
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      const credential = await signInWithPopup(auth, provider);
       const token = await credential.user.getIdToken();
       document.cookie = `${AUTH_COOKIE}=${token}; path=/; max-age=${COOKIE_MAX_AGE}; SameSite=Lax`;
       await fetch("/api/proxy/auth/register", {

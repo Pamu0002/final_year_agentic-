@@ -51,6 +51,7 @@ function ThemedRootLayout() {
         <Stack.Screen name="edit-profile" />
         <Stack.Screen name="chat-history" />
         <Stack.Screen name="review/[reservationId]" />
+        <Stack.Screen name="register-restaurant" />
       </Stack>
     </ThemeProvider>
   );

@@ -30,11 +30,32 @@ async function seedUserPreferences(userId: string, cuisines: string[]): Promise<
   }
 }
 
-export const findOrCreateUser = async (input: RegisterInput): Promise<User> => {
+export const findOrCreateUser = async (
+  input: RegisterInput,
+  options?: { canRelinkByEmail?: boolean },
+): Promise<User> => {
   const existing = await prisma.user.findUnique({
     where: { firebaseUid: input.firebaseUid },
   });
   if (existing) return existing;
+
+  const existingByEmail = await prisma.user.findFirst({
+    where: { email: { equals: input.email, mode: "insensitive" } },
+  });
+  if (existingByEmail) {
+    if (options?.canRelinkByEmail) {
+      return prisma.user.update({
+        where: { id: existingByEmail.id },
+        data: {
+          firebaseUid: input.firebaseUid,
+          ...(input.name && !existingByEmail.name ? { name: input.name } : {}),
+        },
+      });
+    }
+    throw Object.assign(new Error("An account with this email already exists"), {
+      status: 409,
+    });
+  }
 
   const hasDiningPrefs = input.cuisines || input.dietaryRestrictions || input.budgetPreference || input.occasions;
 

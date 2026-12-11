@@ -189,7 +189,7 @@ export default function RegisterRestaurantPage() {
 
       const imageUrls = [profileImageUrl, coverImageUrl].filter(Boolean);
 
-      const portalRes = await fetch("/api/proxy/portal/restaurant", {
+      const portalRes = await fetch("/api/proxy/restaurant-portal/restaurant", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({

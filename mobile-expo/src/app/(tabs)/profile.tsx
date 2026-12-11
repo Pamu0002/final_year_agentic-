@@ -49,6 +49,7 @@ export default function ProfileScreen() {
     { icon: 'alert-circle-outline' as const, label: 'Complaints & support', route: '/complaints', requiresAuth: true },
     { icon: 'chatbubbles-outline' as const, label: 'AI chat history', route: '/chat-history', requiresAuth: true },
     { icon: 'create-outline' as const, label: 'Edit profile', route: '/edit-profile', requiresAuth: true },
+    { icon: 'storefront-outline' as const, label: 'Register your restaurant', route: '/register-restaurant', requiresAuth: false },
   ];
 
   const handleRowPress = (route: string, requiresAuth: boolean) => {

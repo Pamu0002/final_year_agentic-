@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import json
 from typing import Optional
 
@@ -10,6 +11,12 @@ from knowledge.prompts import RESERVATION_SYSTEM_PROMPT
 from tools.search_tools import lookup_restaurant_by_name
 from tools.trace import record, now
 
+_COLOMBO_TZ = timezone(timedelta(hours=5, minutes=30))
+
+
+def _colombo_now() -> datetime:
+    return datetime.now(_COLOMBO_TZ)
+
 llm = ChatVertexAI(
     model_name=settings.gemini_model,
     project=settings.vertex_project_id,
@@ -19,8 +26,11 @@ llm = ChatVertexAI(
 
 _EXTRACT_PROMPT = """Extract ALL accumulated reservation details from the FULL conversation below.
 Merge information from every turn — do not lose details mentioned in earlier messages.
+Current date and time in Sri Lanka (Asia/Colombo): {day_name}, {today} {current_time} (Tomorrow is {tomorrow}).
+Resolve relative dates like "today", "tonight", "tomorrow", or weekdays using this exact current date.
+Convert 12-hour times (e.g. "6 pm", "7:30pm") to 24-hour "HH:MM" format (e.g. "18:00", "19:30").
 Return JSON only:
-{
+{{
   "action": "BOOK | MODIFY | CANCEL | CHECK",
   "restaurant_name": "",
   "restaurant_id": "",
@@ -28,7 +38,7 @@ Return JSON only:
   "time": "HH:MM or empty",
   "party_size": null,
   "special_requests": ""
-}"""
+}}"""
 
 # Marker embedded in confirmation messages so we know a booking was already created
 _BOOKING_MARKER = "Booking ref:"
@@ -62,7 +72,7 @@ def _all_details_present(details: dict) -> bool:
     )
 
 
-async def _call_backend_create_reservation(details: dict, auth_token: str) -> Optional[dict]:
+async def _call_backend_create_reservation(details: dict, auth_token: str) -> tuple[Optional[dict], Optional[str]]:
     try:
         payload = {
             "restaurantId": details["restaurant_id"],
@@ -81,12 +91,17 @@ async def _call_backend_create_reservation(details: dict, auth_token: str) -> Op
             )
 
         if resp.status_code in (200, 201):
-            return resp.json()
+            return resp.json(), None
 
         print(f"Backend reservation API returned {resp.status_code}: {resp.text}")
+        try:
+            err_msg = resp.json().get("error") or resp.json().get("message") or resp.text
+        except Exception:
+            err_msg = resp.text
+        return None, str(err_msg)
     except Exception as e:
         print(f"Backend reservation API error: {e}")
-    return None
+        return None, str(e)
 
 
 async def _call_backend_cancel_reservation(reservation_id: str, auth_token: str) -> bool:
@@ -138,8 +153,15 @@ async def handle_reservation(state: dict) -> dict:
 
     # Extract accumulated details from FULL conversation
     t0 = now()
+    now_lk = _colombo_now()
+    extract_prompt = _EXTRACT_PROMPT.format(
+        day_name=now_lk.strftime("%A"),
+        today=now_lk.strftime("%Y-%m-%d"),
+        current_time=now_lk.strftime("%H:%M"),
+        tomorrow=(now_lk + timedelta(days=1)).strftime("%Y-%m-%d"),
+    )
     extract_response = llm.invoke([
-        SystemMessage(content=_EXTRACT_PROMPT),
+        SystemMessage(content=extract_prompt),
         HumanMessage(content=conversation),
     ])
 
@@ -201,7 +223,7 @@ async def handle_reservation(state: dict) -> dict:
         and auth_token
     ):
         t2 = now()
-        booking_result = await _call_backend_create_reservation(details, auth_token)
+        booking_result, booking_error = await _call_backend_create_reservation(details, auth_token)
         record(
             state, "backend_call", "POST /api/reservations", started_at=t2,
             success=bool(booking_result), reservationId=(booking_result or {}).get("id"),
@@ -211,7 +233,9 @@ async def handle_reservation(state: dict) -> dict:
             context["booking_confirmed"] = True
             print(f"[reservation] booking created: {booking_result.get('id')}")
         else:
-            print("[reservation] booking API call failed — no result returned")
+            if booking_error:
+                context["booking_error"] = booking_error
+            print(f"[reservation] booking API call failed — {booking_error}")
     elif details.get("action") == "CANCEL" and auth_token:
         reservation_id = existing_ref
         if not reservation_id:
@@ -251,7 +275,10 @@ async def handle_reservation(state: dict) -> dict:
         print("[reservation] SKIPPED action: auth_token is missing")
 
     # Pass full conversation + booking outcome to the response LLM
-    system_prompt = RESERVATION_SYSTEM_PROMPT
+    system_prompt = (
+        f"{RESERVATION_SYSTEM_PROMPT}\n\n"
+        f"Current date in Sri Lanka (Asia/Colombo): {now_lk.strftime('%A, %Y-%m-%d %H:%M')}."
+    )
     if booking_result:
         system_prompt += (
             f"\n\nThe reservation has been successfully created in the system. "

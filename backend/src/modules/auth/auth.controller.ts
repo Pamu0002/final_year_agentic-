@@ -1,11 +1,30 @@
 import type { Request, Response } from "express";
+import { adminAuth } from "../../config/firebase.js";
 import type { AuthRequest } from "../../types/index.js";
 import * as authService from "./auth.service.js";
 
 export const register = async (req: Request, res: Response): Promise<void> => {
-  const user = await authService.findOrCreateUser(
-    req.body as authService.RegisterInput,
-  );
+  const input = req.body as authService.RegisterInput;
+  const token = req.headers.authorization?.split("Bearer ")[1];
+  let verifiedUid: string | undefined;
+  let verifiedEmail: string | undefined;
+
+  if (token) {
+    try {
+      const decoded = await adminAuth.verifyIdToken(token);
+      verifiedUid = decoded.uid;
+      verifiedEmail = decoded.email?.toLowerCase();
+    } catch {
+      // Leave unverified so an existing email cannot be relinked without a valid Firebase token
+    }
+  }
+
+  const canRelinkByEmail =
+    Boolean(verifiedUid && verifiedEmail) &&
+    verifiedUid === input.firebaseUid &&
+    verifiedEmail === input.email.toLowerCase();
+
+  const user = await authService.findOrCreateUser(input, { canRelinkByEmail });
   res.status(201).json(user);
 };
 
