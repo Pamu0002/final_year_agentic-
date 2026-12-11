@@ -1,9 +1,9 @@
-const configuredDeposit = Number(process.env.RESERVATION_DEPOSIT_LKR ?? "1000");
+const configuredDeposit = Number(process.env.RESERVATION_DEPOSIT_LKR ?? "500");
 
 export const RESERVATION_DEPOSIT_LKR =
   Number.isFinite(configuredDeposit) && configuredDeposit > 0
     ? Math.round(configuredDeposit)
-    : 1000;
+    : 500;
 
 const configuredRefundHours = Number(process.env.CANCELLATION_REFUND_HOURS ?? "24");
 

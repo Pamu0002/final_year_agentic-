@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createUserWithEmailAndPassword } from "firebase/auth";
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from "firebase/auth";
 import {
   UtensilsCrossed,
   Sparkles,
@@ -147,14 +147,28 @@ export default function RegisterRestaurantPage() {
 
   async function handleRegisterRestaurant(e: React.FormEvent) {
     e.preventDefault();
+    if (step < 4) {
+      nextStep();
+      return;
+    }
     if (!validateStep(step)) return;
 
     setLoading(true);
     setError(null);
 
     try {
-      // 1. Create Firebase Auth user
-      const credential = await createUserWithEmailAndPassword(auth, email, password);
+      // 1. Create Firebase Auth user (or sign in if retrying after a partial attempt)
+      let credential;
+      try {
+        credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      } catch (authErr) {
+        const code = (authErr as { code?: string }).code;
+        if (code === "auth/email-already-in-use") {
+          credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+        } else {
+          throw authErr;
+        }
+      }
       const token = await credential.user.getIdToken();
       document.cookie = `${AUTH_COOKIE}=${token}; path=/; max-age=${COOKIE_MAX_AGE}; SameSite=Lax`;
 
@@ -164,15 +178,15 @@ export default function RegisterRestaurantPage() {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           firebaseUid: credential.user.uid,
-          email,
-          name: ownerName,
-          phone: phone || undefined,
+          email: email.trim(),
+          name: ownerName.trim(),
+          phone: phone.trim() || undefined,
           role: "RESTAURANT_ADMIN",
         }),
       });
 
       if (!userRes.ok) {
-        const errData = await userRes.json();
+        const errData = (await userRes.json().catch(() => ({}))) as { error?: string; message?: string };
         throw new Error(errData.error || errData.message || "Failed to create restaurant admin account");
       }
 
@@ -187,22 +201,26 @@ export default function RegisterRestaurantPage() {
         sunday: { open: openTime, close: closeTime },
       };
 
-      const imageUrls = [profileImageUrl, coverImageUrl].filter(Boolean);
+      const cleanProfileUrl = profileImageUrl.trim() || undefined;
+      const cleanCoverUrl = coverImageUrl.trim() || undefined;
+      const imageUrls = [cleanProfileUrl, cleanCoverUrl].filter((u): u is string => Boolean(u));
 
       const portalRes = await fetch("/api/proxy/restaurant-portal/restaurant", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
-          name: restaurantName,
-          description: description || undefined,
-          address,
+          name: restaurantName.trim(),
+          description: description.trim() || undefined,
+          address: address.trim(),
           area,
-          phone: restaurantPhone || phone || undefined,
-          email: restaurantEmail || email || undefined,
-          website: website || undefined,
+          phone: restaurantPhone.trim() || phone.trim() || undefined,
+          email: restaurantEmail.trim() || email.trim() || undefined,
+          website: website.trim() || undefined,
           cuisineTypes: selectedCuisines,
           priceRange,
           openingHours,
+          profileImageUrl: cleanProfileUrl,
+          coverImageUrl: cleanCoverUrl,
           imageUrls: imageUrls.length > 0 ? imageUrls : undefined,
           totalSeats: Number(totalSeats),
           maxCapacity: Number(maxCapacity),
@@ -210,7 +228,7 @@ export default function RegisterRestaurantPage() {
       });
 
       if (!portalRes.ok) {
-        const errData = await portalRes.json();
+        const errData = (await portalRes.json().catch(() => ({}))) as { error?: string; message?: string };
         throw new Error(errData.error || errData.message || "Failed to register restaurant profile");
       }
 

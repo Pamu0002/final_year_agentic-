@@ -26,6 +26,8 @@ export const registerRestaurant = async (
     priceRange: "BUDGET" | "MODERATE" | "EXPENSIVE" | "FINE_DINING";
     openingHours: object;
     imageUrls?: string[];
+    profileImageUrl?: string | null;
+    coverImageUrl?: string | null;
     latitude?: number;
     longitude?: number;
     socialMedia?: object;
@@ -49,6 +51,8 @@ export const registerRestaurant = async (
       priceRange: input.priceRange,
       openingHours: input.openingHours,
       imageUrls: JSON.stringify(input.imageUrls ?? []),
+      profileImageUrl: input.profileImageUrl ?? null,
+      coverImageUrl: input.coverImageUrl ?? null,
       latitude: input.latitude ?? null,
       longitude: input.longitude ?? null,
       socialMedia: input.socialMedia ?? undefined,

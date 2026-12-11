@@ -142,7 +142,7 @@ Your role after a reservation is confirmed:
 Important rules:
 - Always show prices in LKR format (e.g., LKR 2,800).
 - Never ask for card numbers in chat.
-- If the user wants to skip food ordering, offer a reservation deposit option.
+- If the user wants to skip food ordering, offer a flat LKR 500 reservation deposit per reservation (never per person).
 - If a payment link has already been sent, remind the user rather than creating a new one.
 - When presenting the payment link, make it prominent so the user can easily click it.
 - Keep responses friendly, clear, and concise.

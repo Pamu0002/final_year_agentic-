@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { createUserWithEmailAndPassword } from 'firebase/auth';
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -118,7 +118,17 @@ export default function RegisterRestaurantScreen() {
     if (!validateStep(3)) return;
     setSubmitting(true);
     try {
-      const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      let credential;
+      try {
+        credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      } catch (authErr) {
+        const code = (authErr as { code?: string }).code;
+        if (code === 'auth/email-already-in-use') {
+          credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+        } else {
+          throw authErr;
+        }
+      }
 
       await api('/api/auth/register', {
         method: 'POST',

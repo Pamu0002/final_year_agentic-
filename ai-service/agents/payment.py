@@ -20,6 +20,7 @@ llm = ChatVertexAI(
 _BOOKING_MARKER = "Booking ref:"
 _PAYMENT_LINK_MARKER = "Payment link:"
 SERVICE_CHARGE_RATE = 0.10
+RESERVATION_DEPOSIT_LKR = 500
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -74,14 +75,15 @@ def _format_menu(grouped: dict[str, list[dict]]) -> str:
 def _format_bill(order_items: list[dict]) -> str:
     subtotal = sum(i["price"] * i["quantity"] for i in order_items)
     service = round(subtotal * SERVICE_CHARGE_RATE)
-    total = subtotal + service
+    total = RESERVATION_DEPOSIT_LKR + subtotal + service
     lines = ["ORDER SUMMARY", "=" * 38]
     for item in order_items:
         lines.append(f"{item['name']} × {item['quantity']}   LKR {item['price'] * item['quantity']:,.0f}")
     lines += [
         "─" * 38,
-        f"Subtotal              LKR {subtotal:,.0f}",
+        f"Food subtotal         LKR {subtotal:,.0f}",
         f"Service charge (10%)  LKR {service:,.0f}",
+        f"Reservation deposit   LKR {RESERVATION_DEPOSIT_LKR:,.0f}",
         "=" * 38,
         f"TOTAL                 LKR {total:,.0f}",
     ]
@@ -244,19 +246,10 @@ async def handle_payment(state: dict) -> dict:
             ])
             return {**state, "final_response": resp.content}
 
-    # CASE B: User wants to skip ordering — offer deposit
+    # CASE B: User wants to skip ordering — charge flat reservation deposit only
     if order_state.get("wants_to_skip") and auth_token:
-        reservation = await get_reservation_details(booking_ref, auth_token)
-        party_size = reservation.get("partySize", 2) if reservation else 2
-        deposit_items = [{
-            "menuItemId": None,
-            "name": "Reservation Deposit",
-            "price": 500.0,
-            "quantity": party_size,
-            "category": "Deposit",
-        }]
         t3 = now()
-        result = await create_checkout_session(booking_ref, deposit_items, auth_token)
+        result = await create_checkout_session(booking_ref, [], auth_token)
         record(
             state, "backend_call", "POST /api/payments/checkout-session (deposit)", started_at=t3,
             success=bool(result), amount=(result or {}).get("amount"),
@@ -265,10 +258,10 @@ async def handle_payment(state: dict) -> dict:
             system_prompt = (
                 PAYMENT_SYSTEM_PROMPT
                 + f"\n\nDeposit checkout created.\n"
-                  f"Deposit: LKR 500 × {party_size} guests = LKR {500 * party_size:,}\n"
-                  f"Service charge (10%): LKR {round(500 * party_size * 0.1):,}\n"
+                  f"Reservation Deposit (flat per reservation): LKR {result['amount']:,.0f}\n"
                   f"Total: LKR {result['amount']:,.0f}\n"
                   f"Payment URL: {result['paymentUrl']}\n\n"
+                  f"Tell the user this is a flat LKR {result['amount']:,.0f} deposit for the reservation (not per person).\n"
                   f"IMPORTANT: Your response MUST include this exact line:\n"
                   f"{_PAYMENT_LINK_MARKER} {result['paymentUrl']}"
             )
@@ -321,8 +314,8 @@ async def handle_payment(state: dict) -> dict:
     else:
         system_prompt = (
             PAYMENT_SYSTEM_PROMPT
-            + "\n\nThis restaurant hasn't uploaded their menu yet. "
-              "Offer a reservation deposit of LKR 500 per person. "
+            + f"\n\nThis restaurant hasn't uploaded their menu yet. "
+              f"Offer a flat reservation deposit of LKR {RESERVATION_DEPOSIT_LKR:,} per reservation (not per person). "
               "Ask the user if they'd like to proceed with the deposit payment or skip payment for now."
         )
 
