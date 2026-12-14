@@ -43,3 +43,19 @@ export const updateProfile = async (
   );
   res.json(user);
 };
+
+export const forgotPassword = async (req: Request, res: Response): Promise<void> => {
+  const { email } = req.body as { email: string };
+  const result = await authService.requestPasswordResetCode(email);
+  res.json(result);
+};
+
+export const resetPassword = async (req: Request, res: Response): Promise<void> => {
+  const { email, code, newPassword } = req.body as {
+    email: string;
+    code: string;
+    newPassword: string;
+  };
+  const result = await authService.resetPasswordWithCode(email, code, newPassword);
+  res.json(result);
+};

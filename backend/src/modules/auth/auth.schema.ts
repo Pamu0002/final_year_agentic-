@@ -27,6 +27,20 @@ export const UpdateProfileBodySchema = z
   })
   .openapi("UpdateProfileBody");
 
+export const ForgotPasswordBodySchema = z
+  .object({
+    email: z.string().email("Please enter a valid email address"),
+  })
+  .openapi("ForgotPasswordBody");
+
+export const ResetPasswordBodySchema = z
+  .object({
+    email: z.string().email("Please enter a valid email address"),
+    code: z.string().regex(/^\d{6}$/, "Reset code must be 6 digits"),
+    newPassword: z.string().min(6, "Password must be at least 6 characters"),
+  })
+  .openapi("ResetPasswordBody");
+
 // ── Reusable response schema ───────────────────────────────────────────────────
 
 const UserResponseSchema = z
